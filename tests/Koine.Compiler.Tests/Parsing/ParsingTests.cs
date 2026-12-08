@@ -194,6 +194,29 @@ public class ParsingTests
         diagnostics.ShouldContain(d => d.Severity == DiagnosticSeverity.Error);
     }
 
+    [Theory]
+    // The same family as #1298, one token earlier: a declaration keyword with no name at all. BuildEntity,
+    // BuildAggregate and BuildPolicy read their own name (the first Identifier) without NameOf, so a
+    // recovered parse of a bare `entity`, `aggregate` or `policy` crashed with a NullReferenceException
+    // instead of reporting the syntax error. Every other declaration already reads its name through NameOf.
+    [InlineData("context Shop {\n  entity\n}\n")]
+    [InlineData("context Shop {\n  entity {\n  }\n}\n")]
+    [InlineData("context Shop {\n  aggregate Orders root Order {\n    entity\n  }\n}\n")]
+    [InlineData("context Shop {\n  aggregate\n}\n")]
+    [InlineData("context Shop {\n  policy\n}\n")]
+    public void Declaration_without_a_name_yields_a_syntax_diagnostic_not_a_throw(string source)
+    {
+        var (model, diagnostics) = Should.NotThrow(() => new KoineCompiler().Parse(source, "t.koi"));
+
+        model.ShouldNotBeNull();
+        diagnostics.ShouldContain(d => d.Severity == DiagnosticSeverity.Error && d.Code == "KOI0001");
+
+        // The full pipeline (semantic validation and emit) must not throw on the partial model either.
+        var compiled = Should.NotThrow(() => new KoineCompiler().Compile(
+            new[] { new SourceFile("t.koi", source) }, new CSharpEmitter()));
+        compiled.Success.ShouldBeFalse();
+    }
+
     [Fact]
     // Positive-regression companion to the above: a well-formed aggregate with its `root` clause
     // present must parse exactly as before — no diagnostic, no behavior change.
