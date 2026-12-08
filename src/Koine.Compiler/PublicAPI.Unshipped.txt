@@ -357,6 +357,7 @@ const Koine.Compiler.Diagnostics.DiagnosticCodes.AggregateSelectorOptional = "KO
 const Koine.Compiler.Diagnostics.DiagnosticCodes.AmbiguousFactoryIdentity = "KOI0809" -> string!
 const Koine.Compiler.Diagnostics.DiagnosticCodes.CommandParameterReferencesEntity = "KOI1603" -> string!
 const Koine.Compiler.Diagnostics.DiagnosticCodes.DerivedMemberCycle = "KOI0110" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.DivisionByConstantZero = "KOI1607" -> string!
 const Koine.Compiler.Diagnostics.DiagnosticCodes.DivisionByZeroInConstantDefault = "KOI1606" -> string!
 const Koine.Compiler.Diagnostics.DiagnosticCodes.DomainEventReferencesEntity = "KOI1604" -> string!
 const Koine.Compiler.Diagnostics.DiagnosticCodes.DuplicateApiAnnotation = "KOI1212" -> string!

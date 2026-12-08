@@ -823,7 +823,10 @@ public sealed class SemanticValidator
                 }
                 else
                 {
+                    // A literal-zero divisor in an initializer is reported below, as KOI1606, naming the member.
+                    checker.ReportsConstantDivisionByZero = false;
                     checker.Check(m.Initializer, scope, m.Type);
+                    checker.ReportsConstantDivisionByZero = true;
 
                     // A nullary builtin like `now` is non-deterministic, so it cannot be a
                     // STORED default (a derived/computed field re-evaluating it is fine).
