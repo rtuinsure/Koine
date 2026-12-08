@@ -497,6 +497,8 @@ public sealed partial class CSharpEmitter
         // The application layer emits into the base context namespace, so it is the bounded context.
         var context = ns;
         var rules = new StringBuilder();
+        // A rule can call a LINQ operator (`all`, `any`, `sum`, …), directly or through an inlined derived member.
+        var usesLinq = false;
 
         // (a) Re-encode each value-object parameter's invariants as RuleFor(x => x.Param).Must(p => ...).
         foreach (Param p in parameters)
@@ -515,6 +517,7 @@ public sealed partial class CSharpEmitter
                     rules.Append(Indent).Append(Indent).Append("RuleFor(x => x.").Append(CSharpNaming.ToPascalCase(p.Name))
                          .Append(").Must(p => ").Append(predicate).Append(").WithMessage(\"")
                          .Append(EscapeCSharpString(message)).Append("\");\n");
+                    usesLinq |= UsesLinq(vo.Members, [inv]);
                 }
             }
         }
@@ -533,6 +536,7 @@ public sealed partial class CSharpEmitter
             var message = req.Message ?? SynthesizeMessage(req.Condition);
             rules.Append(Indent).Append(Indent).Append("RuleFor(x => x).Must(x => ").Append(predicate)
                  .Append(").WithMessage(\"").Append(EscapeCSharpString(message)).Append("\");\n");
+            usesLinq |= ExprUsesLinq(req.Condition);
         }
 
         var sb = new StringBuilder();
@@ -546,7 +550,7 @@ public sealed partial class CSharpEmitter
         sb.Append("}\n");
 
         files.Add(new EmittedFile(PathFor(emit, ns, KindFolder.Application, $"{validatorType}.cs"),
-            Assemble(emit, LayerNs(ns, KindFolder.Application), sb.ToString(), usesLinq: false, FluentValidationUsing)));
+            Assemble(emit, LayerNs(ns, KindFolder.Application), sb.ToString(), usesLinq, FluentValidationUsing)));
 
         registrations.Add(new AppRegistration("validator", $"FluentValidation.IValidator<{requestType}>", validatorType));
     }
