@@ -1,0 +1,48 @@
+# rt/all-fixes
+
+This branch is upstream `main` (the code released as 0.252.0) with five bug fixes merged in, each
+also on its own branch in this fork, so a Koine with every fix can be built and installed before
+the fixes reach a release.
+
+| Branch | Fix |
+|---|---|
+| `fix/validator-linq-using` | A FluentValidation validator whose rules call LINQ (`all`, `any`, `sum`, ...) gets `using System.Linq`, so it compiles (CS1061). |
+| `fix/entity-missing-name-crash` | An entity, aggregate or policy with no name is reported as a syntax error instead of crashing the parser. |
+| `fix/derived-before-when-guard` | A derived member that can overflow is worked out behind its invariant's `when` guard, not before it. |
+| `fix/nested-when-guard` | The condition of a `when` below the top of a rule (in a spec, a lambda or an `\|\|`) is kept in the generated C#. |
+| `fix/constant-division-by-zero` | A constant divided by a constant zero is refused anywhere, not only in an initializer. |
+
+## Installing it
+
+The packages all take their version from `Directory.Build.props`, so one `-p:Version` sets them
+together, and the inter-package dependencies follow it. Use a prerelease version above 0.252.0.
+
+```bash
+git clone --branch rt/all-fixes https://github.com/rtuinsure/Koine.git koine-all-fixes
+cd koine-all-fixes
+V=0.252.1-fixes.1
+OUT="$PWD/../koine-packages"
+for p in Koine.Compiler Koine.Emit.Common Koine.Emit.CSharp Koine.Cli; do
+  dotnet pack src/$p/$p.csproj -c Release -o "$OUT" -p:Version=$V -p:InformationalVersion=$V
+done
+```
+
+Then, in the project that uses Koine:
+
+```bash
+# A local source, for this project only (writes its nuget.config).
+dotnet new nugetconfig            # only if the project has no nuget.config yet
+dotnet nuget add source "<full path to koine-packages>" --name koine-fixes --configfile nuget.config
+
+# The library packages.
+dotnet add <project> package Koine.Compiler --version 0.252.1-fixes.1
+dotnet add <project> package Koine.Emit.CSharp --version 0.252.1-fixes.1
+
+# The `koine` command, as a local tool (`install` instead of `update` if the tool manifest
+# does not list koine.cli yet).
+dotnet tool update koine.cli --local --version 0.252.1-fixes.1 --add-source "<full path to koine-packages>"
+koine --version
+```
+
+Pack again with a new version (`0.252.1-fixes.2`, ...) after the branch changes: NuGet caches a
+package by its id and version, and does not read a rebuilt package with a version it has seen.
