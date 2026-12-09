@@ -641,10 +641,10 @@ public sealed class KoineModelBuilderVisitor : KoineParserBaseVisitor<object?>
             };
         }
 
-        // `when <Identifier>` is the event; the policy's own name is Identifier(0). NameOf already
-        // tolerates the second Identifier context being absent on a recovered (error) parse of a
-        // missing `when <Event>` clause (#1298).
-        return new PolicyDecl(ctx.Identifier(0).GetText(), NameOf(ctx.Identifier(1)), reaction)
+        // `when <Identifier>` is the event; the policy's own name is Identifier(0). NameOf tolerates
+        // either Identifier being absent on a recovered (error) parse: a missing `when <Event>` clause
+        // (#1298), or a `policy` keyword with no name at all.
+        return new PolicyDecl(NameOf(ctx.Identifier(0)), NameOf(ctx.Identifier(1)), reaction)
         {
             Span = SpanOf(ctx),
             NameSpan = SpanOf(ctx.Identifier(0)),
@@ -758,9 +758,9 @@ public sealed class KoineModelBuilderVisitor : KoineParserBaseVisitor<object?>
         var commands = Map(ctx.commandDecl(), BuildCommand);
         var factories = Map(ctx.factoryDecl(), BuildFactory);
 
-        var name = ctx.Identifier(0).GetText();
-        // NameOf already tolerates the second Identifier context being absent on a recovered (error)
-        // parse of a missing `identified by <Identity>` clause (#1298).
+        // NameOf tolerates either Identifier context being absent on a recovered (error) parse: a
+        // missing `identified by <Identity>` clause (#1298), or an `entity` keyword with no name at all.
+        var name = NameOf(ctx.Identifier(0));
         var identityName = NameOf(ctx.Identifier(1));
         (IdentityStrategy strategy, var backing) = BuildIdentityStrategy(ctx.identityStrategy());
         var (since, deprecated) = ReadAnnotations(ctx.annotation());
@@ -1009,10 +1009,10 @@ public sealed class KoineModelBuilderVisitor : KoineParserBaseVisitor<object?>
             }
         }
 
-        var name = ctx.Identifier(0).GetText();
-        // NameOf already tolerates the second Identifier context being absent on a recovered (error)
-        // parse of a missing `root <Entity>` clause (#1298). The real syntax error is reported
-        // separately by the parser's error listener.
+        // NameOf tolerates either Identifier context being absent on a recovered (error) parse: a
+        // missing `root <Entity>` clause (#1298), or an `aggregate` keyword with no name at all. The
+        // real syntax error is reported separately by the parser's error listener.
+        var name = NameOf(ctx.Identifier(0));
         var rootName = NameOf(ctx.Identifier(1));
         var versioned = ctx.VERSIONED() is not null;
         var (since, deprecated) = ReadAnnotations(ctx.annotation());
