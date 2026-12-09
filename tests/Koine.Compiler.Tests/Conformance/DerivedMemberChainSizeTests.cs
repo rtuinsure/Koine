@@ -77,6 +77,53 @@ public class DerivedMemberChainSizeTests
             () => Activator.CreateInstance(mean, new object[] { 1, 5000 }));
     }
 
+    // Arithmetic other than division can fault too: a Decimal multiplication that overflows throws in C#
+    // (an Int one does in a checked build, and both panic in a Rust debug build). Hoisted ahead of the
+    // guard, `total` was computed, and threw, even where `when quantity < 100` is false and the rule
+    // does not apply.
+    private const string OverflowModel = """
+        context Billing {
+          value LineItem {
+            price:    Decimal
+            quantity: Decimal
+            total:    Decimal = price * quantity
+            invariant total <= 1000000 when quantity < 100 "a small line stays under the limit"
+          }
+        }
+        """;
+
+    [Fact]
+    public void CSharp_overflowing_derived_member_stays_behind_the_when_guard()
+    {
+        var result = new KoineCompiler().Compile(OverflowModel, new CSharpEmitter());
+        result.Success.ShouldBeTrue(string.Join("\n", result.Diagnostics.Select(d => d.ToString())));
+        string.Concat(result.Files.Select(f => f.Contents)).ShouldNotContain("var totalDerived =");
+        var (asm, errors) = TestSupport.Compile(result.Files);
+        errors.ShouldBeEmpty();
+
+        Type line = asm!.GetType("Billing.LineItem")!;
+        // The guard is false (quantity >= 100), so the rule does not apply and price * quantity is never needed.
+        Should.NotThrow(() => Activator.CreateInstance(line, new object[] { 79_000_000_000_000_000_000_000_000_000m, 1000m }));
+        Should.NotThrow(() => Activator.CreateInstance(line, new object[] { 10m, 50m }));
+        var broken = Should.Throw<System.Reflection.TargetInvocationException>(
+            () => Activator.CreateInstance(line, new object[] { 100_000m, 50m }));
+        broken.InnerException!.GetType().Name.ShouldBe("DomainInvariantViolationException");
+    }
+
+    [Fact]
+    public void Rust_overflowing_derived_member_stays_behind_the_when_guard()
+    {
+        var result = new KoineCompiler().Compile(OverflowModel, new RustEmitter());
+        result.Success.ShouldBeTrue(string.Join("\n", result.Diagnostics.Select(d => d.ToString())));
+
+        var rs = string.Concat(result.Files.Select(f => f.Contents));
+        rs.ShouldNotContain("let total =");
+
+        var r = TestSupport.CompileRust(result.Files);
+        TestSupport.RequireOrSkip(r.ToolchainAvailable, "No usable Rust toolchain; compile not run.");
+        r.Ok.ShouldBeTrue(string.Join("\n", r.Errors));
+    }
+
     [Fact]
     public void Rust_faulting_derived_member_stays_behind_the_short_circuit()
     {

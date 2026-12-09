@@ -123,10 +123,12 @@ public static class MemberAnalysis
 
     /// <summary>
     /// Whether evaluating <paramref name="expr"/> eagerly can never fault (#1774): only literals,
-    /// identifiers, unary/binary operators other than division, and conditionals — following references to
-    /// derived members via <paramref name="derivedBody"/>. Anything else (division, calls, member access,
+    /// identifiers, logical and comparison operators, <c>!</c>, and conditionals — following references to
+    /// derived members via <paramref name="derivedBody"/>. Anything else (arithmetic, calls, member access,
     /// optional unwrap, ...) is treated as possibly faulting, so a hoisted binding is never evaluated ahead
-    /// of the short-circuit that used to guard it.
+    /// of the short-circuit that used to guard it. Arithmetic includes <c>+</c>, <c>-</c>, <c>*</c> and
+    /// unary minus, not only division: a Decimal overflow throws in C#, an Int overflow throws in a checked
+    /// C# build, and both panic in a Rust debug build.
     /// </summary>
     public static bool IsFaultFree(Expr expr, Func<string, Expr?> derivedBody, HashSet<string>? visiting = null)
     {
@@ -154,9 +156,9 @@ public static class MemberAnalysis
                     return ok;
                 }
             case UnaryExpr u:
-                return IsFaultFree(u.Operand, derivedBody, visiting);
+                return u.Op != UnaryOp.Negate && IsFaultFree(u.Operand, derivedBody, visiting);
             case BinaryExpr b:
-                return b.Op != BinaryOp.Div
+                return b.Op is not (BinaryOp.Add or BinaryOp.Sub or BinaryOp.Mul or BinaryOp.Div)
                     && IsFaultFree(b.Left, derivedBody, visiting) && IsFaultFree(b.Right, derivedBody, visiting);
             case ConditionalExpr c:
                 return IsFaultFree(c.Condition, derivedBody, visiting)
