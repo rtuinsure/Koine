@@ -251,6 +251,7 @@ public static class DiagnosticCodes
 
     // ---- Constant-foldable default/derived expressions (KOI1606–1609) -----
     public const string DivisionByZeroInConstantDefault = "KOI1606";
+    public const string DivisionByConstantZero = "KOI1607";
 
     // ---- Target capabilities (KOI1700–1799) --------------------------------
     // Raised by KoineCompiler for the target being built, from the emitter's own
@@ -494,6 +495,7 @@ public static class DiagnosticCodes
 
             // ---- Constant-foldable default/derived expressions ---------------
             [DivisionByZeroInConstantDefault] = D(DivisionByZeroInConstantDefault, "A member's initializer — a stored constant default or a derived (computed) expression — divides by a provably-literal zero; no target can represent the result.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
+            [DivisionByConstantZero] = D(DivisionByConstantZero, "An expression outside a member's initializer (an invariant, a requires, an assignment, a spec, a lambda) divides a constant by a constant zero; C# refuses to compile it (CS0020) and no target can evaluate it.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
 
             // ---- Target capabilities -----------------------------------------
             [ConstructUnsupportedByTarget] = D(ConstructUnsupportedByTarget, "The model uses a construct (or the build requests an option) that the chosen target cannot emit yet, so it is left out of the generated code; promote it to an error with --strict-target or diagnostics.KOI1701 = error.", DiagnosticCategory.Targets, DiagnosticSeverity.Warning),

@@ -109,6 +109,7 @@ internal sealed class ExpressionChecker
                 CheckValueObjectTypeMismatch(b, scope);
                 CheckValueObjectMulDivMismatch(b, scope);
                 CheckEntityOperandArithmetic(b, scope);
+                CheckConstantDivisionByZero(b);
                 break;
 
             case CoalesceExpr co:
@@ -615,6 +616,32 @@ internal sealed class ExpressionChecker
     /// code — it's one semantic concept ("entities/aggregates never have a generated arithmetic
     /// operator"), not four.
     /// </summary>
+    /// <summary>
+    /// Off while a member initializer is checked: <see cref="SemanticValidator"/> reports a literal-zero
+    /// divisor there itself, as <see cref="DiagnosticCodes.DivisionByZeroInConstantDefault"/>, with the
+    /// member's name.
+    /// </summary>
+    internal bool ReportsConstantDivisionByZero { get; set; } = true;
+
+    /// <summary>
+    /// A constant divided by a constant zero (<c>10 / 0</c>, <c>6 / (2 - 2)</c>) anywhere else: an invariant,
+    /// a <c>requires</c>, an assignment, a spec, a lambda. C# refuses it at compile time (CS0020, whether or
+    /// not the code is reached), and no target can evaluate it. A division of a non-constant by zero
+    /// (<c>total / 0</c>) compiles and fails only when it runs, so it is left alone here.
+    /// </summary>
+    private void CheckConstantDivisionByZero(BinaryExpr b)
+    {
+        if (ReportsConstantDivisionByZero
+            && b.Op == BinaryOp.Div
+            && LiteralZeroDivisorAnalysis.TryFoldNumericLiteral(b.Left, out _)
+            && LiteralZeroDivisorAnalysis.TryFoldNumericLiteral(b.Right, out decimal divisor)
+            && divisor == 0m)
+        {
+            Report(DiagnosticCodes.DivisionByConstantZero,
+                "division by a constant zero: a constant divided by zero has no value, and the generated C# would not compile", b);
+        }
+    }
+
     private void CheckEntityOperandArithmetic(BinaryExpr b, TypeScope scope)
     {
         if (b.Op is not (BinaryOp.Add or BinaryOp.Sub or BinaryOp.Mul or BinaryOp.Div))
