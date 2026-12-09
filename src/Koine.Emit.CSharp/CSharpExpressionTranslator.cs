@@ -246,6 +246,15 @@ internal sealed class CSharpExpressionTranslator
             ? t.ToTypeRef()
             : _resolver.Infer(expr, _scope);
 
+    /// <summary>
+    /// Whether <paramref name="expr"/> is a non-optional Bool, seen with the locals in scope (command
+    /// parameters, a lambda's parameter) as well as the members.
+    /// </summary>
+    private bool IsPlainBool(Expr expr) =>
+        (_boundTypes is not null && _boundTypes.TryGetValue(expr, out KoineType? t)
+            ? t.ToTypeRef()
+            : _resolver.Infer(expr, EffectiveScope())) is { Name: "Bool", IsOptional: false };
+
     // Spec bodies referenceable by name in the current target type (R10.1); a bare
     // reference to one is inlined (the spec is a named boolean expression).
     private readonly IReadOnlyDictionary<string, Expr> _specBodies;
@@ -802,9 +811,31 @@ internal sealed class CSharpExpressionTranslator
                 WriteMatch(m, mode, sb);
                 break;
 
+            case GuardExpr g when IsPlainBool(g.Body):
+                // A guard at the top of an invariant or a `requires` is written by the guard emitter
+                // (`if (cond && !(body))`). One below the top (inside a lambda, on one side of `&&`,
+                // in a spec body) is a rule that must hold only when its condition does, so it is
+                // written `!cond || body`, the meaning the scenario interpreter gives it.
+                sb.Append("(!");
+                if (g.Condition is IdentifierExpr or LiteralExpr or BinaryExpr or ConditionalExpr or CoalesceExpr)
+                {
+                    Write(g.Condition, mode, sb); // already a single operand, or parenthesizes itself
+                }
+                else
+                {
+                    sb.Append('(');
+                    Write(g.Condition, mode, sb);
+                    sb.Append(')');
+                }
+
+                sb.Append(" || ");
+                WriteBinaryChild(g.Body, mode, sb, enumHint: null, BinaryOp.Or, rightOperand: true);
+                sb.Append(')');
+                break;
+
             case GuardExpr g:
-                // A bare GuardExpr translates to its body; the guard condition is
-                // handled by the invariant emitter. Fall back to body only.
+                // A value guard (`half: Int? = qty / 2 when qty.isPresent`) translates to its body,
+                // which C#'s lifted nullable arithmetic already makes absent when the condition is false.
                 Write(g.Body, mode, sb);
                 break;
 
