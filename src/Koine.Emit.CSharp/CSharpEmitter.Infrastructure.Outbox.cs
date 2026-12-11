@@ -64,7 +64,15 @@ public sealed partial class CSharpEmitter
     private EmittedFile EmitIntegrationEventHandlerSeam(EmitContext emit, string context)
     {
         var sb = new StringBuilder();
-        WriteXmlDoc(sb, "Delivers a drained integration event to its in-process subscribers.", "");
+        // The dispatcher delivers each event in a scope of its own and saves nothing for the subscriber
+        // (ADR 0036), so the contract says who commits.
+        WriteXmlDoc(
+            sb,
+            "Delivers a drained integration event to its in-process subscribers.\n" +
+            "The dispatcher calls this in a scope of its own for each event and does not save for it: an\n" +
+            "implementation that changes data commits that work itself, by running a generated command\n" +
+            "handler or by calling SaveChangesAsync on the unit of work it resolved.",
+            "");
         sb.Append("public interface IIntegrationEventHandler\n{\n");
         sb.Append(Indent).Append("Task HandleAsync(IIntegrationEvent integrationEvent, CancellationToken ct = default);\n");
         sb.Append("}\n");
@@ -98,6 +106,23 @@ public sealed partial class CSharpEmitter
 
         sb.Append(Indent).Append("public async Task DispatchPendingAsync(CancellationToken ct = default)\n");
         sb.Append(Indent).Append("{\n");
+        // The subscriber is resolved per event, so a missing registration would otherwise show only once
+        // an event is pending. Fail at the start of every drain instead. A container without
+        // IServiceProviderIsService cannot be asked, and is left to fail at the first delivery.
+        sb.Append(Indent).Append(Indent).Append("await using (var probe = _scopes.CreateAsyncScope())\n");
+        sb.Append(Indent).Append(Indent).Append("{\n");
+        sb.Append(Indent).Append(Indent).Append(Indent)
+          .Append("if (probe.ServiceProvider.GetService<IServiceProviderIsService>() is { } registered\n");
+        sb.Append(Indent).Append(Indent).Append(Indent).Append(Indent)
+          .Append("&& !registered.IsService(typeof(IIntegrationEventHandler)))\n");
+        sb.Append(Indent).Append(Indent).Append(Indent).Append("{\n");
+        sb.Append(Indent).Append(Indent).Append(Indent).Append(Indent).Append("throw new System.InvalidOperationException(\n");
+        sb.Append(Indent).Append(Indent).Append(Indent).Append(Indent).Append(Indent)
+          .Append("\"No IIntegrationEventHandler is registered, so the outbox has nothing to deliver to. \" +\n");
+        sb.Append(Indent).Append(Indent).Append(Indent).Append(Indent).Append(Indent)
+          .Append("\"Register the subscriber, for example services.AddScoped<IIntegrationEventHandler, MySubscriber>().\");\n");
+        sb.Append(Indent).Append(Indent).Append(Indent).Append("}\n");
+        sb.Append(Indent).Append(Indent).Append("}\n\n");
         sb.Append(Indent).Append(Indent).Append("var pending = await _context.Set<OutboxMessage>()\n");
         sb.Append(Indent).Append(Indent).Append(Indent).Append(".Where(m => m.ProcessedOn == null)\n");
         sb.Append(Indent).Append(Indent).Append(Indent).Append(".OrderBy(m => m.OccurredOn)\n");
@@ -121,9 +146,12 @@ public sealed partial class CSharpEmitter
           .Append("var handler = delivery.ServiceProvider.GetRequiredService<IIntegrationEventHandler>();\n");
         sb.Append(Indent).Append(Indent).Append(Indent).Append(Indent).Append("await handler.HandleAsync(integrationEvent, ct);\n");
         sb.Append(Indent).Append(Indent).Append(Indent).Append("}\n\n");
+        // The mark is saved per event, not once after the loop: the delivery has already committed in
+        // its own scope, so a later delivery that throws, or a cancellation, must not leave this one
+        // pending and delivered again. The token is not passed for the same reason.
         sb.Append(Indent).Append(Indent).Append(Indent).Append("message.ProcessedOn = DateTimeOffset.UtcNow;\n");
-        sb.Append(Indent).Append(Indent).Append("}\n\n");
-        sb.Append(Indent).Append(Indent).Append("await _context.SaveChangesAsync(ct);\n");
+        sb.Append(Indent).Append(Indent).Append(Indent).Append("await _context.SaveChangesAsync(CancellationToken.None);\n");
+        sb.Append(Indent).Append(Indent).Append("}\n");
         sb.Append(Indent).Append("}\n");
         sb.Append("}\n");
 

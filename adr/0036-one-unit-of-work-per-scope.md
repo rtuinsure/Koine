@@ -59,13 +59,24 @@ We will:
   `InvalidOperationException` that names both handlers and says to create a scope per command;
 * have the generated `IntegrationEventDispatcher` take an `IServiceScopeFactory` and deliver each
   event in a scope of its own, resolving `IIntegrationEventHandler` from that scope. The dispatcher's
-  own `DbContext` then tracks only outbox rows.
+  own `DbContext` then tracks only outbox rows. It saves each message's processed mark as soon as
+  that delivery returns, because the delivery has already committed in its own scope, and it checks
+  at the start of a drain that a subscriber is registered.
 
 Options 1 and 2 remain open as a later, deeper fix. They are recorded with the defect.
 
-### Consequences
+## Consequences
 
-* Good, because a refused command can no longer have its assignments saved by generated code.
+* Good, because a refused command can no longer have its assignments saved by a later generated
+  command handler in the same scope.
+* Bad, because one generated route stays open under `--app-mediatr`: the `TransactionBehavior` saves
+  after every request, and each context registers it for every request type. A request that is not
+  a generated command of the same context (another context's command, a hand-written request) still
+  saves what a refused command left tracked in the scope. Closing it needs a way to discard the
+  unit of work when a request throws, which belongs with options 1 and 2.
+* Bad, because a subscriber no longer shares the dispatcher's `DbContext`, so the dispatcher's save
+  no longer commits a subscriber's tracked changes. A hand-written `IIntegrationEventHandler` that
+  changes data must commit it itself. This is a breaking change.
 * Good, because a host that puts two commands in one scope finds out on the first run, with an error
   that names the cause.
 * Bad, because it is a breaking change for a host that batches commands in one scope on purpose, or
@@ -80,7 +91,11 @@ Options 1 and 2 remain open as a later, deeper fix. They are recorded with the d
   registration is; a singleton that captured a scoped dependency was already wrong.
 * Neutral: a multi-step use case (several commands committed together) is one unit of work by
   design. When that is built, the use case calls `BeginCommand` once and its steps do not.
-* Neutral: query handlers are not commands and do not call `BeginCommand`.
+* Neutral: query handlers are not commands and do not call `BeginCommand`. They load through the same
+  tracked `DbContext`, so a query run in the scope of a refused command returns the refused values,
+  which are not in the database.
+* Neutral: `BeginCommand` has a default body, so a wrapper around the generated `UnitOfWork` that does
+  not forward it switches the check off without a warning. The member's doc comment says so.
 * Neutral: hand-written code that holds `IUnitOfWork` can still load, change and save more than
   once. The guard covers generated handlers; the failed-save clean-up covers the save itself.
 * Neutral: C# only. The other targets' units of work are unchanged.

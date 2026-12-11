@@ -354,6 +354,7 @@ namespace Shipping;
 public interface IUnitOfWork
 {
     Shipping.Fulfillment.IShipmentRepository Shipments { get; }  // module-qualified
+    void BeginCommand(string command) { }  // one unit of work per scope: a handler calls it first
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 }
 ```

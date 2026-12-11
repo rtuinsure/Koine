@@ -521,6 +521,7 @@ to the unit of work's enqueue seam **before** it commits:
 ```csharp
 public async Task HandleAsync(OrderPlaceRequest request, CancellationToken ct = default)
 {
+    _unitOfWork.BeginCommand(nameof(OrderPlaceHandler));
     var aggregate = await _unitOfWork.Orders.GetByIdAsync(request.Id, ct)
         ?? throw new InvalidOperationException($"Order '{request.Id}' was not found.");
     aggregate.Place();

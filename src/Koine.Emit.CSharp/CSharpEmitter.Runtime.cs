@@ -74,7 +74,12 @@ public sealed partial class CSharpEmitter
     private EmittedFile EmitDomainEventDispatcherInterface(EmitContext emit)
     {
         var sb = new StringBuilder();
-        sb.Append("/// <summary>Dispatches a domain event an aggregate recorded, after the transaction commits.</summary>\n");
+        sb.Append("/// <summary>\n");
+        sb.Append("/// Dispatches a domain event an aggregate recorded, after the transaction commits.\n");
+        sb.Append("/// An implementation that reacts by running a generated command handler resolves it from a NEW\n");
+        sb.Append("/// scope: the calling request's unit of work has served its command and refuses another, and that\n");
+        sb.Append("/// error would reach the caller after the commit.\n");
+        sb.Append("/// </summary>\n");
         sb.Append("public interface IDomainEventDispatcher\n");
         sb.Append("{\n");
         sb.Append(Indent).Append("Task DispatchAsync(IDomainEvent domainEvent, CancellationToken ct = default);\n");

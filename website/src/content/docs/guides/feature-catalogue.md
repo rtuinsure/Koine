@@ -142,7 +142,7 @@ See [application layer & CQRS](/Koine/reference/application-cqrs/) and the
 
 | Construct | `.koi` syntax (short) | Emits | Demo location |
 |---|---|---|---|
-| Unit of Work | (≥1 aggregate in a context) | `<Context>/IUnitOfWork.cs` with one `I<Root>Repository` property per aggregate (pluralized) + `SaveChangesAsync` | `Payment.IUnitOfWork` (Billing + Books), Menu, Ordering |
+| Unit of Work | (≥1 aggregate in a context) | `<Context>/IUnitOfWork.cs` with one `I<Root>Repository` property per aggregate (pluralized) + `BeginCommand` + `SaveChangesAsync` | `Payment.IUnitOfWork` (Billing + Books), Menu, Ordering |
 | Application service | `service OrderingService { usecase PlaceOrder(…): OrderId }` | `IOrderingService` with one async method per use case (`Task`/`Task<T>`; `List<T>` params → `IReadOnlyList<T>`) | `Ordering.IOrderingService` |
 | Read model + projection | `readmodel OrderSummary from Order { id  customer  lineCount: Int = lines.count }` | a `sealed record` + a static `ToOrderSummary(this Order src)` projection mapper | `Menu.MenuItem`, `Ordering.OrderSummary` |
 | Query object | `query OrdersByStatus(status: OrderStatus): List<OrderSummary>` | a query DTO `record` + the shared `Koine.Runtime.IQueryHandler<TQuery, TResult>` | `PizzasBySize`, `PizzaByCode`, `OrdersByStatus` |

@@ -194,6 +194,7 @@ public interface IUnitOfWork
 {
     IOrderRepository Orders { get; }
 
+    void BeginCommand(string command) { }  // one unit of work per scope: a handler calls it first
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 }
 ```
@@ -208,6 +209,7 @@ public interface IUnitOfWork
     IPaymentRepository Payments { get; }
     ILedgerEntryRepository LedgerEntries { get; }
 
+    void BeginCommand(string command) { }  // one unit of work per scope: a handler calls it first
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 }
 ```

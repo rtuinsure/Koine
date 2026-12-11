@@ -46,6 +46,9 @@ the codebase survives long after the conversation or PR that produced it.
 | [0034](0034-extension-registry-backend.md) | Published extensions live in a bespoke Git-hosted index served from raw.githubusercontent.com | Proposed |
 | [0036](0036-one-unit-of-work-per-scope.md) | A generated unit of work serves one command, and the generated code keeps to that itself | Proposed |
 
+Number 0035 is not skipped by mistake: it is taken by a decision record proposed on another branch
+of this fork (`rt/conditional-assignment`), so 0036 is the next free number once the branches meet.
+
 ## When to write one
 
 See `CLAUDE.md`'s "Architecture decisions (ADRs)" section for the enforcement rule. Short version:

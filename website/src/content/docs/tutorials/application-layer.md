@@ -116,6 +116,7 @@ You never declare a unit of work in Koine. Any context with **at least one aggre
 public interface IUnitOfWork
 {
     IOrderRepository Orders { get; }
+    void BeginCommand(string command) { }  // one unit of work per scope: a handler calls it first
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 }
 ```

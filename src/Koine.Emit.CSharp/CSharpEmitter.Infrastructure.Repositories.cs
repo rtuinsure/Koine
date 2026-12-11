@@ -313,7 +313,7 @@ public sealed partial class CSharpEmitter
         sb.Append(Indent).Append(Indent).Append("catch\n");
         sb.Append(Indent).Append(Indent).Append("{\n");
         sb.Append(body).Append("// A failed or cancelled save must not leave this unit of work's changes tracked: a later\n");
-        sb.Append(body).Append("// save in the same scope would write them. Run the command again to retry.\n");
+        sb.Append(body).Append("// save in the same scope would write them. Run the command again, in a new scope, to retry.\n");
         if (publishesEvents)
         {
             sb.Append(body).Append("_outbox.Clear();\n");

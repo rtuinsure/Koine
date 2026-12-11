@@ -295,6 +295,169 @@ public class R18CSharpOneUnitOfWorkPerScopeTests
                 lines.Add($"outbox: {outbox.Count} rows, {outbox.Count(m => m.ProcessedOn == null)} pending");
                 return string.Join("\n", lines);
             }
+
+            private static async Task<string> OutboxAsync(IServiceProvider provider)
+            {
+                using var check = provider.CreateScope();
+                var outbox = await check.ServiceProvider.GetRequiredService<SalesDbContext>().Set<OutboxMessage>().ToListAsync();
+                return $"outbox: {outbox.Count} rows, {outbox.Count(m => m.ProcessedOn == null)} pending";
+            }
+
+            private static async Task PublishAsync(IServiceProvider provider, int events)
+            {
+                for (var i = 0; i < events; i++)
+                {
+                    var big = await OpenAsync(provider, 500m);
+                    using var scope = provider.CreateScope();
+                    await scope.ServiceProvider.GetRequiredService<OrderApplyDiscountHandler>()
+                        .HandleAsync(new OrderApplyDiscountRequest(Id: big, Amount: 90m + i, Reason: "loyalty"));
+                    await Task.Delay(5); // distinct OccurredOn values, so the drain order is the publishing order
+                }
+            }
+
+            private static async Task<string> DrainOnceAsync(IServiceProvider provider, CancellationToken ct = default)
+            {
+                using var scope = provider.CreateScope();
+                return await TryAsync(() =>
+                    scope.ServiceProvider.GetRequiredService<IntegrationEventDispatcher>().DispatchPendingAsync(ct));
+            }
+
+            /// <summary>
+            /// Three events are pending and the subscriber throws on the second. The first delivery has
+            /// already committed, so it must not be delivered again by the next drain.
+            /// </summary>
+            public static async Task<string> FailedDeliveryAsync()
+            {
+                using var connection = new SqliteConnection("DataSource=:memory:");
+                connection.Open();
+                using var provider = Build(connection, s => s.AddScoped<IIntegrationEventHandler, FlakySubscriber>());
+                FlakySubscriber.Reset(await OpenAsync(provider, 1000m));
+                await PublishAsync(provider, 3);
+
+                var lines = new List<string>();
+                FlakySubscriber.FailOn = 91m;
+                lines.Add("drain 1: " + await DrainOnceAsync(provider));
+                lines.AddRange(FlakySubscriber.Log);
+                lines.Add(await OutboxAsync(provider));
+
+                FlakySubscriber.Log.Clear();
+                FlakySubscriber.FailOn = null;
+                lines.Add("drain 2: " + await DrainOnceAsync(provider));
+                lines.AddRange(FlakySubscriber.Log);
+                lines.Add(await OutboxAsync(provider));
+                return string.Join("\n", lines);
+            }
+
+            /// <summary>
+            /// Three events are pending and the drain is cancelled once the second delivery has committed.
+            /// Both delivered events must be marked; only the third stays pending.
+            /// </summary>
+            public static async Task<string> CancelledDrainAsync()
+            {
+                using var connection = new SqliteConnection("DataSource=:memory:");
+                connection.Open();
+                using var provider = Build(connection, s => s.AddScoped<IIntegrationEventHandler, FlakySubscriber>());
+                FlakySubscriber.Reset(await OpenAsync(provider, 1000m));
+                await PublishAsync(provider, 3);
+
+                using var cancel = new CancellationTokenSource();
+                FlakySubscriber.Cancel = cancel;
+                FlakySubscriber.CancelAfter = 91m;
+                var lines = new List<string> { "drain: " + await DrainOnceAsync(provider, cancel.Token) };
+                lines.AddRange(FlakySubscriber.Log);
+                lines.Add(await OutboxAsync(provider));
+                return string.Join("\n", lines);
+            }
+
+            /// <summary>
+            /// The subscriber adds an order through its unit of work. The dispatcher does not save for it,
+            /// so the order is stored only when the subscriber saves.
+            /// </summary>
+            public static async Task<string> SubscriberAddsAnOrderAsync(bool saves)
+            {
+                using var connection = new SqliteConnection("DataSource=:memory:");
+                connection.Open();
+                using var provider = Build(connection, s => s.AddScoped<IIntegrationEventHandler, AddsAnOrder>());
+                AddsAnOrder.Saves = saves;
+                await PublishAsync(provider, 1);
+
+                int Orders()
+                {
+                    using var scope = provider.CreateScope();
+                    return scope.ServiceProvider.GetRequiredService<SalesDbContext>().Set<Order>().Count();
+                }
+
+                var before = Orders();
+                var lines = new List<string> { "drain: " + await DrainOnceAsync(provider) };
+                lines.Add($"orders added: {Orders() - before}");
+                lines.Add(await OutboxAsync(provider));
+                return string.Join("\n", lines);
+            }
+
+            /// <summary>The host registered no subscriber, and nothing is pending yet.</summary>
+            public static async Task<string> NoSubscriberAsync()
+            {
+                using var connection = new SqliteConnection("DataSource=:memory:");
+                connection.Open();
+                using var provider = Build(connection);
+                return "drain: " + await DrainOnceAsync(provider);
+            }
+        }
+
+        /// <summary>Matches each discount on the partner order; can be told to throw on one, or to cancel after one.</summary>
+        public sealed class FlakySubscriber(OrderApplyDiscountHandler applyDiscount) : IIntegrationEventHandler
+        {
+            public static OrderId Partner = default!;
+            public static decimal? FailOn;
+            public static decimal? CancelAfter;
+            public static CancellationTokenSource? Cancel;
+            public static readonly List<string> Log = new();
+
+            public static void Reset(OrderId partner)
+            {
+                Partner = partner;
+                FailOn = null;
+                CancelAfter = null;
+                Cancel = null;
+                Log.Clear();
+            }
+
+            public async Task HandleAsync(IIntegrationEvent integrationEvent, CancellationToken ct = default)
+            {
+                if (integrationEvent is not DiscountGranted granted || granted.OrderId.Equals(Partner))
+                {
+                    return;
+                }
+
+                if (granted.Discount == FailOn)
+                {
+                    Log.Add($"subscriber: failed on {granted.Discount:0.##}");
+                    throw new TimeoutException("downstream unavailable");
+                }
+
+                await applyDiscount.HandleAsync(
+                    new OrderApplyDiscountRequest(Id: Partner, Amount: granted.Discount, Reason: "matched"), ct);
+                Log.Add($"subscriber: handled {granted.Discount:0.##}");
+                if (granted.Discount == CancelAfter)
+                {
+                    Cancel!.Cancel();
+                }
+            }
+        }
+
+        /// <summary>Tracks a new order through its unit of work and saves it only when told to.</summary>
+        public sealed class AddsAnOrder(IUnitOfWork unitOfWork) : IIntegrationEventHandler
+        {
+            public static bool Saves;
+
+            public async Task HandleAsync(IIntegrationEvent integrationEvent, CancellationToken ct = default)
+            {
+                await unitOfWork.Orders.AddAsync(Order.Open(42m), ct);
+                if (Saves)
+                {
+                    await unitOfWork.SaveChangesAsync(ct);
+                }
+            }
         }
 
         public sealed class MatchDiscount(OrderApplyDiscountHandler applyDiscount) : IIntegrationEventHandler
@@ -455,5 +618,158 @@ public class R18CSharpOneUnitOfWorkPerScopeTests
         lines[2].ShouldBe("subscriber: matched 91");
         lines[3].ShouldBe("partner: total 1000, discount 91, note 'matched'");
         lines[4].ShouldBe("outbox: 4 rows, 2 pending");
+    }
+
+    [Fact]
+    public async Task A_delivery_that_committed_is_not_made_again_when_a_later_one_fails()
+    {
+        // Each matched discount publishes an event of the partner order's own, hence the extra rows.
+        var lines = await RunAsync("FailedDeliveryAsync");
+
+        lines[0].ShouldBe("drain 1: TimeoutException: downstream unavailable");
+        lines[1].ShouldBe("subscriber: handled 90");
+        lines[2].ShouldBe("subscriber: failed on 91");
+
+        // 90 is marked although the drain failed: only 91, 92 and the partner's own event are pending.
+        lines[3].ShouldBe("outbox: 4 rows, 3 pending");
+
+        lines[4].ShouldBe("drain 2: ok");
+        lines[5].ShouldBe("subscriber: handled 91");
+        lines[6].ShouldBe("subscriber: handled 92");
+        lines[7].ShouldBe("outbox: 6 rows, 2 pending");
+    }
+
+    [Fact]
+    public async Task A_cancelled_drain_keeps_the_marks_of_the_deliveries_it_completed()
+    {
+        var lines = await RunAsync("CancelledDrainAsync");
+
+        lines[0].ShouldStartWith("drain: ");
+        lines[0].ShouldContain("Cancel");
+        lines[1].ShouldBe("subscriber: handled 90");
+        lines[2].ShouldBe("subscriber: handled 91");
+
+        // 90 and 91 are marked; 92 and the partner order's two own events are pending.
+        lines[3].ShouldBe("outbox: 5 rows, 3 pending");
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task The_dispatcher_does_not_save_for_a_subscriber(bool subscriberSaves, int ordersAdded)
+    {
+        var lines = await RunAsync("SubscriberAddsAnOrderAsync", subscriberSaves);
+
+        lines[0].ShouldBe("drain: ok");
+        lines[1].ShouldBe($"orders added: {ordersAdded}");
+        lines[2].ShouldBe("outbox: 1 rows, 0 pending");
+    }
+
+    [Fact]
+    public async Task A_drain_fails_at_once_when_no_subscriber_is_registered()
+    {
+        var lines = await RunAsync("NoSubscriberAsync");
+
+        lines[0].ShouldStartWith("drain: InvalidOperationException: No IIntegrationEventHandler is registered");
+    }
+
+    private const string MediatrDriverSource = """
+        using System;
+        using System.Collections.Generic;
+        using System.Linq;
+        using System.Threading;
+        using System.Threading.Tasks;
+        using Koine.Runtime;
+        using Microsoft.Data.Sqlite;
+        using Microsoft.EntityFrameworkCore;
+        using Microsoft.Extensions.DependencyInjection;
+
+        namespace Sales;
+
+        public static class MediatrScopeDriver
+        {
+            /// <summary>
+            /// MediatR mode, one scope: a discount on A is refused after it was assigned, then B is
+            /// renamed. Each request goes through the generated TransactionBehavior, as the pipeline would.
+            /// </summary>
+            public static async Task<string> RefusedThenSecondCommandAsync()
+            {
+                using var connection = new SqliteConnection("DataSource=:memory:");
+                connection.Open();
+                var services = new ServiceCollection();
+                services.AddSalesInfrastructure(o => o.UseSqlite(connection));
+                services.AddSalesApplication();
+                using var provider = services.BuildServiceProvider();
+
+                OrderId a, b;
+                using (var setup = provider.CreateScope())
+                {
+                    setup.ServiceProvider.GetRequiredService<SalesDbContext>().Database.EnsureCreated();
+                    a = (await Send<OrderOpenRequest, Order>(setup.ServiceProvider, new OrderOpenRequest(Total: 10m))).Id;
+                }
+
+                using (var scope = provider.CreateScope())
+                {
+                    b = (await Send<OrderOpenRequest, Order>(scope.ServiceProvider, new OrderOpenRequest(Total: 10m))).Id;
+                }
+
+                var lines = new List<string>();
+                using (var scope = provider.CreateScope())
+                {
+                    lines.Add("first: " + await TryAsync(() => Send<OrderApplyDiscountRequest, MediatR.Unit>(
+                        scope.ServiceProvider, new OrderApplyDiscountRequest(Id: a, Amount: 99m, Reason: "goodwill"))));
+                    lines.Add("second: " + await TryAsync(() => Send<OrderRenameRequest, MediatR.Unit>(
+                        scope.ServiceProvider, new OrderRenameRequest(Id: b, Text: "renamed"))));
+                }
+
+                using var check = provider.CreateScope();
+                var orders = check.ServiceProvider.GetRequiredService<SalesDbContext>().Set<Order>();
+                var storedA = await orders.SingleAsync(x => x.Id == a);
+                var storedB = await orders.SingleAsync(x => x.Id == b);
+                lines.Add($"A: discount {storedA.Discount:0.##}, note '{storedA.Note}'");
+                lines.Add($"B: note '{storedB.Note}'");
+                return string.Join("\n", lines);
+            }
+
+            private static async Task<string> TryAsync(Func<Task> action)
+            {
+                try
+                {
+                    await action();
+                    return "ok";
+                }
+                catch (Exception ex)
+                {
+                    return ex.GetType().Name + ": " + ex.Message;
+                }
+            }
+
+            private static Task<TResponse> Send<TRequest, TResponse>(IServiceProvider scope, TRequest request)
+                where TRequest : MediatR.IRequest<TResponse>
+            {
+                var handler = scope.GetRequiredService<MediatR.IRequestHandler<TRequest, TResponse>>();
+                var transaction = scope.GetServices<MediatR.IPipelineBehavior<TRequest, TResponse>>()
+                    .OfType<TransactionBehavior<TRequest, TResponse>>()
+                    .Single();
+                return transaction.Handle(request, _ => handler.Handle(request, CancellationToken.None), CancellationToken.None);
+            }
+        }
+        """;
+
+    [Fact]
+    public async Task In_mediatr_mode_a_second_generated_command_in_the_scope_is_refused_and_nothing_refused_is_saved()
+    {
+        var (assembly, errors) = TestSupport.Compile(
+            Emit(mediatr: true).Append(new EmittedFile("__MediatrScopeDriver.cs", MediatrDriverSource)));
+        assembly.ShouldNotBeNull("the generated layers and the driver did not compile:\n" + string.Join("\n", errors));
+        var run = assembly.GetTypes().Single(t => t.Name == "MediatrScopeDriver")
+            .GetMethod("RefusedThenSecondCommandAsync", BindingFlags.Public | BindingFlags.Static)!;
+
+        var lines = (await (Task<string>)run.Invoke(null, null)!).Split('\n');
+
+        lines[0].ShouldBe(Refused);
+        lines[1].ShouldStartWith("second: InvalidOperationException: This unit of work already served 'OrderApplyDiscountHandler'");
+        lines[2].ShouldBe("A: discount 0, note ''");
+        lines[3].ShouldBe("B: note ''");
     }
 }

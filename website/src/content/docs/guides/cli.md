@@ -153,7 +153,8 @@ aggregate.ClearDomainEvents();
 Post-commit is the point: an event delivered *before* the commit could announce a transaction that
 then rolled back. Dispatch is sequential and in recording order, failures propagate (no swallowing),
 and the clear runs only once the loop completes — so a mid-dispatch throw leaves the events visible
-for a retry rather than dropping them.
+rather than dropping them. A retry of the command needs a new scope (see "one unit of work per scope"
+below).
 
 Koine emits the **contract**, never an implementation:
 
@@ -168,7 +169,10 @@ public interface IDomainEventDispatcher
 
 Register your own (an in-process mediator, an outbox relay, a SignalR broadcaster) — the same
 emit-the-contract, you-supply-the-realization split Koine already uses for `IUnitOfWork`. The
-generated `Add<Context>Application` extension deliberately does **not** register it.
+generated `Add<Context>Application` extension deliberately does **not** register it. A dispatcher
+that reacts by running a generated command handler must resolve it from a **new scope**: the
+request's unit of work has served its command and refuses a second one, and that error would reach
+the caller after the commit.
 
 Under `--app-mediatr` the commit lives in the emitted `TransactionBehavior` rather than the handler,
 so the handler instead parks its events in a scoped `IDomainEventAccumulator` (also emitted, and
@@ -253,9 +257,9 @@ Per bounded context, the infrastructure layer adds (under an `Infrastructure/` f
 
 - a `<Context>DbContext : DbContext` with one `DbSet` per aggregate root;
 - an `IEntityTypeConfiguration<Root>` per aggregate — value objects → owned types (a scalar value object → `OwnsOne`; a value-object **collection** → `OwnsMany`, backed by a mutable `List<T>` with `PropertyAccessMode.Field` and a surrogate key so it round-trips), the `versioned` token → `IsRowVersion()`, smart enums → `HasConversion` value converters, strongly-typed IDs → key converters;
-- a concrete `<Root>Repository : I<Root>Repository` and a `UnitOfWork : IUnitOfWork` — when its `SaveChangesAsync` throws (a database failure, a cancellation, a concurrency conflict) it first discards the `DbContext`'s tracked changes and pending outbox rows, so a later save in the same scope cannot write the failed command's work; saving again writes nothing, so run the command again to retry;
-- **one unit of work per scope**: every generated command handler calls `IUnitOfWork.BeginCommand` first, and the EF Core `UnitOfWork` refuses a second command in the same scope with an `InvalidOperationException`, because the scope's `DbContext` would let that command save what the first one left tracked (the fields a command assigned before an invariant refused it, for example). Create a scope per command, and per retry. A hand-written `IUnitOfWork` inherits a `BeginCommand` that does nothing;
-- a transactional `OutboxMessage` table + an `IntegrationEventDispatcher` (only when the context publishes an integration event). `DispatchPendingAsync` delivers each event in a scope of its own, resolving your `IIntegrationEventHandler` from it, so a subscriber may run a generated command handler;
+- a concrete `<Root>Repository : I<Root>Repository` and a `UnitOfWork : IUnitOfWork` — when its `SaveChangesAsync` throws (a database failure, a cancellation, a concurrency conflict) it first discards the `DbContext`'s tracked changes and pending outbox rows, so a later save in the same scope cannot write the failed command's work; saving again writes nothing, so run the command again, in a new scope, to retry;
+- **one unit of work per scope**: every generated command handler calls `IUnitOfWork.BeginCommand` first, and the EF Core `UnitOfWork` refuses a second command in the same scope with an `InvalidOperationException`, because the scope's `DbContext` would let that command save what the first one left tracked (the fields a command assigned before an invariant refused it, for example). Create a scope per command, and per retry. A hand-written `IUnitOfWork` inherits a `BeginCommand` that does nothing, so a wrapper around the generated `UnitOfWork` must forward the call or the check is silently off. Two things the check does not cover: under `--app-mediatr` the `TransactionBehavior` saves after every request, so a request that is not a generated command of this context (another context's command, a hand-written request) still saves what a refused command left tracked in the same scope; and a query run in the scope of a refused command returns the refused values, which are not in the database;
+- a transactional `OutboxMessage` table + an `IntegrationEventDispatcher` (only when the context publishes an integration event). `DispatchPendingAsync` delivers each event in a scope of its own, resolving your `IIntegrationEventHandler` from it, so a subscriber may run a generated command handler. The dispatcher does not save for the subscriber: one that changes data commits it itself. Each message's processed mark is saved as soon as its delivery returns, so a later failure does not redeliver it, and a drain fails at its start when no `IIntegrationEventHandler` is registered;
 - an `Add<Context>Infrastructure(this IServiceCollection, Action<DbContextOptionsBuilder>)` DI extension — you supply the database provider, so the emitter stays provider-agnostic.
 
 **Every** persisted aggregate materializes (insert → query round-trips), not only collection owners: scalar-only roots, roots that own a scalar value object (`OwnsOne`), versioned aggregates, and nested value objects all round-trip. Each persisted root — and any value object that owns a value object — gets a private parameterless persistence constructor EF Core builds through (an owned navigation can never bind as a constructor parameter), and plain scalar root properties are mapped explicitly so EF persists the read-only auto-property via its backing field.

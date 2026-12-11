@@ -229,6 +229,7 @@ exposes every `I<Root>Repository` in the context plus a `SaveChangesAsync`:
 public interface IUnitOfWork
 {
     IOrderRepository Orders { get; }
+    void BeginCommand(string command) { }  // one unit of work per scope: a handler calls it first
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 }
 ```
