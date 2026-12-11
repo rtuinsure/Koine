@@ -13,6 +13,7 @@ public sealed partial class KotlinEmitter
         EmitConstruct.ApiLayer,            // O04 #2214
         EmitConstruct.RealtimeLayer,       // O05 #2215
         EmitConstruct.NumericOperation,    // T24
+        EmitConstruct.OperationCall, // T25
     }.ToFrozenSet();
 
     /// <inheritdoc />

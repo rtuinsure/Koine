@@ -52,6 +52,16 @@ public class R17GbnfExportTests
     }
 
     [Fact]
+    public void Exported_grammar_accepts_a_rounding_point()
+    {
+        string gbnf = GbnfExporter.Export();
+
+        gbnf.ShouldContain("rounding-decl ::=");
+        GbnfMatcher.Accepts(gbnf, "context C {\n  rounding Gross { places: 2, mode: halfEven }\n  rounding Share {\n    places: 8\n    mode: halfEven\n  }\n  value Row {\n    net: Decimal\n    gross: Decimal = net.round(Gross)\n    rounding: Decimal = net.round(2, halfAwayFromZero)\n  }\n}\n")
+            .ShouldBeTrue();
+    }
+
+    [Fact]
     public void Export_defines_a_root_rule()
     {
         string gbnf = GbnfExporter.Export();

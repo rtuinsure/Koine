@@ -90,6 +90,10 @@ public static class DiagnosticCodes
     public const string ValueObjectMulDivMismatch = "KOI0221";
     public const string UnaryOperandTypeMismatch = "KOI0222";
     public const string NumericOperationOnNonNumeric = "KOI0223";
+    public const string UnknownRoundingPoint = "KOI0224";
+    public const string InvalidRoundingPoint = "KOI0225";
+    public const string InvalidOperationCall = "KOI0226";
+    public const string OperationCallCycle = "KOI0227";
 
     // ---- Determinism / value rules (KOI0300–0399) -------------------------
     public const string NowAsStoredDefault = "KOI0301";
@@ -259,6 +263,7 @@ public static class DiagnosticCodes
     // IEmitter.UnsupportedConstructs declaration (issue #2221, ADR 0033).
     public const string ConstructUnsupportedByTarget = "KOI1701";
     public const string NumericOperationUnsupportedByTarget = "KOI1704";
+    public const string OperationCallUnsupportedByTarget = "KOI1705";
 
     // ---- Extension manifests, koine-extension.json (KOI5000–5099) ---------
     // Raised by Extensions/ExtensionManifestValidator and ExtensionLoader (issue #1937), not by the
@@ -334,7 +339,11 @@ public static class DiagnosticCodes
             [ValueObjectTypeMismatch] = D(ValueObjectTypeMismatch, "A binary '+' or '-' combines two value-like operands (a quantity and a plain value object, or two plain value objects) of different declared types; a value object's '+'/'-' only ever accepts another instance of its OWN declared type — no target can emit an operator for mismatched operand types.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
             [EntityOperandArithmetic] = D(EntityOperandArithmetic, "A binary '+', '-', '*', or '/' has an entity- (or aggregate-)typed operand; entities never have a generated arithmetic operator, regardless of what the other operand is (another entity of the same or a different type, a value object, or a scalar) — no target can lower it.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
             [ValueObjectMulDivMismatch] = D(ValueObjectMulDivMismatch, "A binary '*' or '/' combines two value-like operands (two quantities, a quantity and a plain value object, or two plain value objects); no target ever generates a '*'/'/' operator between two value-like operands, even of the SAME declared type.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
-            [NumericOperationOnNonNumeric] = D(NumericOperationOnNonNumeric, "A numeric operation (abs, min, max or clamp) was applied to a receiver, or given an argument, that is not an Int or a Decimal.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
+            [NumericOperationOnNonNumeric] = D(NumericOperationOnNonNumeric, "A numeric operation (abs, min, max, clamp or round) was applied to a receiver, or given an argument, of the wrong type: abs, min, max and clamp take an Int or a Decimal, and round takes a Decimal.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
+            [UnknownRoundingPoint] = D(UnknownRoundingPoint, "A round names a rounding point that no context declares.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
+            [InvalidOperationCall] = D(InvalidOperationCall, "An expression calls a domain-service operation it cannot call: the service has no such operation, the service has an operation without a body, the operation is named 'round', the arguments do not match the parameters, or the call is the value of a default or of a field with a state machine.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
+            [OperationCallCycle] = D(OperationCallCycle, "A domain-service operation calls itself, directly or through other operations.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
+            [InvalidRoundingPoint] = D(InvalidRoundingPoint, "A rounding point is declared twice, or does not state exactly a places setting (a whole number from 0 to 28) and a mode setting (halfEven or halfAwayFromZero).", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
             [UnaryOperandTypeMismatch] = D(UnaryOperandTypeMismatch, "A unary '!' operand is not Bool, or a unary '-' operand is not Int/Decimal (optionally-wrapped in either case); no target has an operator for the actual operand type.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
 
             // ---- Determinism / value rules -----------------------------------
@@ -501,7 +510,8 @@ public static class DiagnosticCodes
             [DivisionByConstantZero] = D(DivisionByConstantZero, "An expression outside a member's initializer (an invariant, a requires, an assignment, a spec, a lambda) divides a constant by a constant zero; C# refuses to compile it (CS0020) and no target can evaluate it.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
 
             // ---- Target capabilities -----------------------------------------
-            [NumericOperationUnsupportedByTarget] = D(NumericOperationUnsupportedByTarget, "The model uses a numeric operation on a single value (abs, min, max or clamp) and the chosen target does not implement it yet. An expression cannot be left out of the generated code, so the build stops; see the target feature matrix.", DiagnosticCategory.Targets, DiagnosticSeverity.Error),
+            [OperationCallUnsupportedByTarget] = D(OperationCallUnsupportedByTarget, "The model calls a domain-service operation from an expression and the chosen target does not implement the call yet. An expression cannot be left out of the generated code, so the build stops; see the target feature matrix.", DiagnosticCategory.Targets, DiagnosticSeverity.Error),
+            [NumericOperationUnsupportedByTarget] = D(NumericOperationUnsupportedByTarget, "The model uses a numeric operation on a single value (abs, min, max, clamp or round) and the chosen target does not implement it yet. An expression cannot be left out of the generated code, so the build stops; see the target feature matrix.", DiagnosticCategory.Targets, DiagnosticSeverity.Error),
             [ConstructUnsupportedByTarget] = D(ConstructUnsupportedByTarget, "The model uses a construct (or the build requests an option) that the chosen target cannot emit yet, so it is left out of the generated code; promote it to an error with --strict-target or diagnostics.KOI1701 = error.", DiagnosticCategory.Targets, DiagnosticSeverity.Warning),
 
             // ---- Extension manifests -----------------------------------------

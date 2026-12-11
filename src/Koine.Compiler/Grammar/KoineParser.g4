@@ -30,7 +30,19 @@ contextMember  : importDecl
                | queryDecl
                | publishDecl
                | subscribeDecl
+               | roundingDecl
                ;
+
+// A named rounding point: the decimal places and the mode a `x.round(Name)` uses. The settings
+// are `name: value` pairs so that which ones exist, and their values, are checked with a message
+// that names the point (the validator), not by a syntax error. A value may therefore be written as
+// any one literal or name (`places: -1`, `places: 2.5`, `mode: "halfEven"`): the validator says what
+// is wrong with it. A comma between settings is optional, and one may follow the last, as in an enum.
+roundingDecl    : ROUNDING Identifier LBRACE ( roundingSetting ( COMMA? roundingSetting )* COMMA? )? RBRACE ;
+
+roundingSetting : softName COLON roundingValue ;
+
+roundingValue   : MINUS? ( IntLiteral | DecimalLiteral ) | StringLiteral | softName ;
 
 // ---- Context map & integration-event wiring (R14) --------------------------
 
@@ -248,7 +260,7 @@ typeRef        : ( typeName DOT )? typeName ( LT typeRef ( COMMA typeRef )? GT )
 softName       : Identifier | declKeyword | WHEN | IF | THEN | ELSE ;
 exprName       : Identifier | declKeyword | WHEN ;
 typeName       : Identifier | declKeyword ;
-declKeyword    : CONTEXT | VALUE | QUANTITY | ENTITY | AGGREGATE | ENUM | IDENTIFIED | BY | ROOT | COMMAND | REQUIRES | RESULT | EVENT | EMIT | STATES | CREATE | SPEC | ON | SERVICE | OPERATION | POLICY | AS | NATURAL | SEQUENCE | GUID | VERSIONED | REPOSITORY | OPERATIONS | FIND | USECASE | READMODEL | FROM | QUERY | IMPORT | MODULE | ACL | INTEGRATION | PUBLISH | PUBLISHES | SUBSCRIBES | VERSION | LET | IN ;
+declKeyword    : CONTEXT | VALUE | QUANTITY | ENTITY | AGGREGATE | ENUM | IDENTIFIED | BY | ROOT | COMMAND | REQUIRES | RESULT | EVENT | EMIT | STATES | CREATE | SPEC | ON | SERVICE | OPERATION | POLICY | AS | NATURAL | SEQUENCE | GUID | VERSIONED | REPOSITORY | OPERATIONS | FIND | USECASE | READMODEL | FROM | QUERY | IMPORT | MODULE | ACL | INTEGRATION | PUBLISH | PUBLISHES | SUBSCRIBES | VERSION | LET | IN | ROUNDING ;
 
 invariant      : INVARIANT expression StringLiteral? ;
 

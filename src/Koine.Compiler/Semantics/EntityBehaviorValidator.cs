@@ -751,6 +751,17 @@ internal static class EntityBehaviorValidator
             return;
         }
 
+        // A state taken from an operation's result has no name the state machine could check, and
+        // nothing checks it at run time either, so the assignment would move the field anywhere.
+        if ((tr.Value is GuardExpr guarded ? guarded.Body : tr.Value) is CallExpr call
+            && index.TryGetOperationCall(call, out OperationCall.Resolved called))
+        {
+            diagnostics.Add(Diagnostic.FromSpan(DiagnosticCodes.InvalidOperationCall,
+                $"'{tr.Field}' has a state machine, which checks a transition by the state's name, so it cannot take its value from operation '{called.Service.Name}.{called.Operation.Name}'; name the state",
+                call.Span));
+            return;
+        }
+
         if (tr.Value is not IdentifierExpr stateRef)
         {
             return; // dynamic target: only a runtime guard applies

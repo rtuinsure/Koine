@@ -833,6 +833,14 @@ internal sealed class CSharpExpressionTranslator
                 sb.Append(')');
                 break;
 
+            case GuardExpr g when MustNotRunUnguarded(g.Body) && GuardedType(g.Body) is { } guarded:
+                // A call, a numeric operation or a rounding takes its operand unwrapped, so it must not
+                // run when the condition is false: the value is then absent.
+                sb.Append('(').Append(Render(g.Condition, mode)).Append(" ? (").Append(guarded).Append(")(");
+                Write(g.Body, mode, sb);
+                sb.Append(") : null)");
+                break;
+
             case GuardExpr g:
                 // A value guard (`half: Int? = qty / 2 when qty.isPresent`) translates to its body,
                 // which C#'s lifted nullable arithmetic already makes absent when the condition is false.
@@ -1304,8 +1312,8 @@ internal sealed class CSharpExpressionTranslator
             // key off `Math`, and the overloads cover both int and decimal.
             // Only on a receiver known to be an Int or a Decimal: by name alone `abs` could be a member
             // the resolver cannot see, and that stays a plain member access (the default below).
-            case "abs" when IsNumericReceiver(ma.Target):
-                sb.Append("System.Math.Abs(").Append(t).Append(')');
+            case "abs" when IsNumericUse(ma, ma.Target):
+                sb.Append("System.Math.Abs(").Append(NumericOperand(ma.Target, t)).Append(')');
                 return;
             // Optional presence checks.
             case "isPresent":
@@ -1328,8 +1336,259 @@ internal sealed class CSharpExpressionTranslator
     private bool IsNumericReceiver(Expr receiver) =>
         _resolver.Infer(receiver, EffectiveScope()) is { } type && BuiltinOps.IsNumeric(type.Name);
 
+    /// <summary>
+    /// True when <paramref name="use"/> is a numeric operation. The checker's own answer comes first: it
+    /// recorded each node it validated as one, so the emitter cannot disagree with it where its scope
+    /// here lacks a type. Inferring the receiver covers an expression the checker never saw.
+    /// </summary>
+    /// <summary>
+    /// The C# literal for a member default that holds a numeric operation (<c>2.125.round(2)</c>,
+    /// <c>(-3).abs</c>), or <c>null</c> when the default holds none or cannot be worked out here. C#
+    /// writes these operations as calls to <c>System.Math</c>, and a call is not a constant, so it
+    /// cannot be a parameter default (CS1736). A default reads no member, so its value is known now:
+    /// it is computed with the same <c>System.Math</c> calls and the same <c>decimal</c> arithmetic
+    /// the emitted call would use, and written as a literal.
+    /// </summary>
+    public string? ConstantDefault(Expr initializer)
+    {
+        var finder = new NumericOperationFinder(this);
+        finder.Visit(initializer);
+        if (!finder.Found || FoldNumeric(initializer) is not { } folded)
+        {
+            return null;
+        }
+
+        var text = folded.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return folded.IsInt ? text : text + "m";
+    }
+
+    /// <summary>The value of a numeric expression over literals, as the emitted C# computes it; <c>null</c> for anything else.</summary>
+    private (decimal Value, bool IsInt)? FoldNumeric(Expr expr)
+    {
+        try
+        {
+            switch (expr)
+            {
+                case LiteralExpr { Kind: LiteralKind.Int } i
+                    when int.TryParse(i.Text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var whole):
+                    return (whole, true);
+                case LiteralExpr { Kind: LiteralKind.Decimal } d
+                    when decimal.TryParse(d.Text, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var number):
+                    return (number, false);
+                case UnaryExpr { Op: UnaryOp.Negate } neg when FoldNumeric(neg.Operand) is { } operand:
+                    return Whole(-operand.Value, operand.IsInt);
+                case BinaryExpr b when FoldNumeric(b.Left) is { } l && FoldNumeric(b.Right) is { } r:
+                    var bothInt = l.IsInt && r.IsInt;
+                    return b.Op switch
+                    {
+                        BinaryOp.Add => Whole(l.Value + r.Value, bothInt),
+                        BinaryOp.Sub => Whole(l.Value - r.Value, bothInt),
+                        BinaryOp.Mul => Whole(l.Value * r.Value, bothInt),
+                        // int / int truncates in C#; a zero divisor is left to the unfolded expression.
+                        BinaryOp.Div when r.Value != 0 => bothInt
+                            ? Whole(decimal.Truncate(l.Value / r.Value), true)
+                            : (l.Value / r.Value, false),
+                        _ => null
+                    };
+                case MemberAccessExpr { MemberName: "abs" } abs when FoldNumeric(abs.Target) is { } target:
+                    return Whole(System.Math.Abs(target.Value), target.IsInt);
+                case CallExpr { Method: "min", Args: [var other] } min when FoldNumeric(min.Target) is { } a && FoldNumeric(other) is { } b2:
+                    return (System.Math.Min(a.Value, b2.Value), a.IsInt && b2.IsInt);
+                case CallExpr { Method: "max", Args: [var other] } max when FoldNumeric(max.Target) is { } a && FoldNumeric(other) is { } b2:
+                    return (System.Math.Max(a.Value, b2.Value), a.IsInt && b2.IsInt);
+                case CallExpr { Method: "clamp", Args: [var low, var high] } clamp
+                    when FoldNumeric(clamp.Target) is { } x && FoldNumeric(low) is { } lo && FoldNumeric(high) is { } hi:
+                    return (System.Math.Max(lo.Value, System.Math.Min(x.Value, hi.Value)), x.IsInt && lo.IsInt && hi.IsInt);
+                case CallExpr round when RoundingCall.Resolve(round, _index) is { } rounding && FoldNumeric(round.Target) is { } unrounded:
+                    return (System.Math.Round(unrounded.Value, rounding.Places,
+                        rounding.Mode == RoundingMode.HalfEven ? System.MidpointRounding.ToEven : System.MidpointRounding.AwayFromZero), false);
+                default:
+                    return null;
+            }
+        }
+        catch (System.OverflowException)
+        {
+            return null;
+        }
+
+        // An Int result must fit C#'s int, as the emitted arithmetic would have to.
+        static (decimal, bool)? Whole(decimal value, bool isInt) =>
+            isInt && value is < int.MinValue or > int.MaxValue ? null : (value, isInt);
+    }
+
+    private sealed class NumericOperationFinder(CSharpExpressionTranslator owner) : ExprWalker
+    {
+        public bool Found { get; private set; }
+
+        protected override void VisitMemberAccess(MemberAccessExpr n)
+        {
+            Found |= BuiltinOps.NumericMemberOps.Contains(n.MemberName) && owner.IsNumericUse(n, n.Target);
+            base.VisitMemberAccess(n);
+        }
+
+        protected override void VisitCall(CallExpr n)
+        {
+            Found |= (BuiltinOps.IsNumericCallShape(n) || RoundingCall.IsWrittenAsRounding(n)) && owner.IsNumericUse(n, n.Target);
+            base.VisitCall(n);
+        }
+    }
+
+    private bool IsNumericUse(Expr use, Expr receiver) =>
+        _index.IsNumericOperation(use) || IsNumericReceiver(receiver);
+
+    /// <summary>
+    /// An operand of a numeric operation, as a non-nullable C# value. The checker only admits an optional
+    /// one where <c>isPresent</c> narrowed it, and <c>System.Math</c> has no overload for <c>decimal?</c>
+    /// or <c>int?</c>, so a narrowed optional is read through <c>.Value</c>.
+    /// </summary>
+    private string NumericOperand(Expr operand, string rendered)
+    {
+        if (OperandType(operand) is not { IsOptional: true })
+        {
+            return rendered;
+        }
+
+        return operand is IdentifierExpr or MemberAccessExpr ? rendered + ".Value" : "(" + rendered + ").Value";
+    }
+
+    /// <summary>
+    /// The type of an operand or an argument where it stands. The bound types of a value object know
+    /// its members only, so a <c>let</c> or lambda name has none there; it is then inferred with the
+    /// locals in scope, as it is for an entity.
+    /// </summary>
+    private TypeRef? OperandType(Expr operand)
+    {
+        // A local that has a member's name hides it. The bound type was worked out with the member in
+        // view, so for an operand that reads such a name the locals decide.
+        if (_boundTypes is not null && !ReadsLocal(operand) && _boundTypes.TryGetValue(operand, out KoineType? bound)
+            && bound.ToTypeRef() is { } known)
+        {
+            return known;
+        }
+
+        return _resolver.Infer(operand, EffectiveScope());
+    }
+
+    private bool ReadsLocal(Expr expr)
+    {
+        if (_localTypes.Count == 0)
+        {
+            return false;
+        }
+
+        var names = new IdentifierNames();
+        names.Visit(expr);
+        return names.Found.Any(_localTypes.ContainsKey);
+    }
+
+    private sealed class IdentifierNames : ExprWalker
+    {
+        public HashSet<string> Found { get; } = new(StringComparer.Ordinal);
+
+        protected override void VisitIdentifier(IdentifierExpr n) => Found.Add(n.Name);
+    }
+
+    /// <summary>
+    /// The service operation <paramref name="call"/> names, if it is a call of one. What the checker
+    /// resolved is taken first; an emitter run without validation resolves it the same way.
+    /// </summary>
+    private OperationCall.Resolved? ResolveOperationCall(CallExpr call)
+    {
+        if (_index.TryGetOperationCall(call, out OperationCall.Resolved noted))
+        {
+            return noted;
+        }
+
+        return call.Target is IdentifierExpr receiver && !EffectiveScope().Contains(receiver.Name)
+            ? OperationCall.Resolve(call, _index, Context)
+            : null;
+    }
+
+    /// <summary>
+    /// <c>Rates.commission(gross, rate)</c>: the generated service class is stateless and, since every
+    /// operation of a callable service has a body, concrete, so the call is made on a new instance.
+    /// </summary>
+    private void WriteOperationCall(CallExpr call, OperationCall.Resolved called, NameMode mode, StringBuilder sb)
+    {
+        sb.Append("new ").Append(QualifyService(called.Service)).Append("().")
+          .Append(CSharpNaming.ToPascalCase(called.Operation.Name)).Append('(');
+        var outerExpectedEnum = _expectedEnum;
+        try
+        {
+            WriteOperationArguments(call, called, mode, sb);
+        }
+        finally
+        {
+            _expectedEnum = outerExpectedEnum;
+        }
+
+        sb.Append(')');
+    }
+
+    /// <summary>
+    /// Whether a guarded value reaches a service operation, a numeric operation or a rounding. Each
+    /// unwraps an operand that <c>isPresent</c> narrowed (<c>.Value</c>, or a throw), so unlike lifted
+    /// arithmetic it cannot be left to yield absent by itself.
+    /// </summary>
+    private bool MustNotRunUnguarded(Expr body) =>
+        GuardedValue.TakesAnOperandPresent(body, _index, Context) || OperationCall.CallsIn(body, _index).Count > 0;
+
+    /// <summary>The nullable C# type a guarded value has, or <c>null</c> when its type is not known here.</summary>
+    private string? GuardedType(Expr body) =>
+        OperandType(body) is { } type
+            ? new CSharpTypeMapper(_index, _options).Map(type with { IsOptional = true })
+            : null;
+
+    /// <summary>
+    /// The C# spelling of the service class a call is made on: its simple name where the expression is
+    /// emitted for the service's own context, whose namespace the class is in, and the full
+    /// <c>global::</c> name anywhere else. That is a shared-kernel type, emitted into the kernel's
+    /// namespace, and another context's request validator restating an imported value's invariant;
+    /// there the simple name would not resolve, or would name that context's own service.
+    /// </summary>
+    private string QualifyService(ServiceDecl service) =>
+        OperationCall.ContextOf(service, _index) is { } owner && !string.Equals(owner, Context, StringComparison.Ordinal)
+            ? "global::" + _options.RemapNamespace(owner) + "." + service.Name
+            : service.Name;
+
+    private void WriteOperationArguments(CallExpr call, OperationCall.Resolved called, NameMode mode, StringBuilder sb)
+    {
+        for (var i = 0; i < call.Args.Count; i++)
+        {
+            if (i > 0)
+            {
+                sb.Append(", ");
+            }
+
+            Expr arg = call.Args[i];
+            TypeRef parameter = called.Operation.Parameters[i].Type;
+
+            // A bare enum member is qualified by the parameter's own enum, as an assignment's is.
+            _expectedEnum = _index.Classify(Context, parameter.Name) == TypeKind.Enum ? parameter.Name : null;
+            var rendered = Render(arg, mode);
+
+            // The checker admits an optional argument for a required parameter only where `isPresent`
+            // narrowed it, so the value is there; C# still needs it unwrapped.
+            TypeRef? type = OperandType(arg);
+            if (!parameter.IsOptional && type is { IsOptional: true })
+            {
+                rendered = BuiltinOps.IsNumeric(type.Name)
+                    ? NumericOperand(arg, rendered)
+                    : $"({rendered} ?? throw new System.InvalidOperationException(\"narrowed by isPresent\"))";
+            }
+
+            sb.Append(rendered);
+        }
+    }
+
     private void WriteCall(CallExpr call, NameMode mode, StringBuilder sb)
     {
+        if (ResolveOperationCall(call) is { } called)
+        {
+            WriteOperationCall(call, called, mode, sb);
+            return;
+        }
+
         var t = Render(call.Target, mode);
         var op = call.Method;
 
@@ -1360,17 +1619,29 @@ internal sealed class CSharpExpressionTranslator
             // implicitly, so the decimal overload is chosen exactly as Koine's promotion rule says.
             // Only on a receiver known to be numeric: a spec named `clamp`, `min` or `max` on another
             // type keeps its own lowering (the default below).
-            case "min" when BuiltinOps.IsNumericCallShape(call) && IsNumericReceiver(call.Target):
-                sb.Append("System.Math.Min(").Append(t).Append(", ").Append(Render(call.Args[0], mode)).Append(')');
+            case "min" when BuiltinOps.IsNumericCallShape(call) && IsNumericUse(call, call.Target):
+                sb.Append("System.Math.Min(").Append(NumericOperand(call.Target, t)).Append(", ")
+                  .Append(NumericOperand(call.Args[0], Render(call.Args[0], mode))).Append(')');
                 return;
-            case "max" when BuiltinOps.IsNumericCallShape(call) && IsNumericReceiver(call.Target):
-                sb.Append("System.Math.Max(").Append(t).Append(", ").Append(Render(call.Args[0], mode)).Append(')');
+            case "max" when BuiltinOps.IsNumericCallShape(call) && IsNumericUse(call, call.Target):
+                sb.Append("System.Math.Max(").Append(NumericOperand(call.Target, t)).Append(", ")
+                  .Append(NumericOperand(call.Args[0], Render(call.Args[0], mode))).Append(')');
                 return;
-            case "clamp" when IsNumericReceiver(call.Target):
+            case RoundingCall.Op when IsNumericUse(call, call.Target) && RoundingCall.Resolve(call, _index) is { } rounding:
+                // The places and the mode are those the model states; nothing is left to a default
+                // of the runtime (System.Math.Round's own default happens to be half to even).
+                sb.Append("System.Math.Round(").Append(NumericOperand(call.Target, t)).Append(", ")
+                  .Append(rounding.Places.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                  .Append(rounding.Mode == RoundingMode.HalfEven
+                      ? ", System.MidpointRounding.ToEven)"
+                      : ", System.MidpointRounding.AwayFromZero)");
+                return;
+            case "clamp" when IsNumericUse(call, call.Target):
                 // low.max(x.min(high)), not System.Math.Clamp: that one throws when low > high, and
                 // Koine's clamp is total (the result is then `low`).
-                sb.Append("System.Math.Max(").Append(Render(call.Args[0], mode)).Append(", System.Math.Min(")
-                  .Append(t).Append(", ").Append(Render(call.Args[1], mode)).Append("))");
+                sb.Append("System.Math.Max(").Append(NumericOperand(call.Args[0], Render(call.Args[0], mode)))
+                  .Append(", System.Math.Min(").Append(NumericOperand(call.Target, t)).Append(", ")
+                  .Append(NumericOperand(call.Args[1], Render(call.Args[1], mode))).Append("))");
                 return;
             case "min":
                 WriteMinMax(call, t, mode, sb, isMin: true);

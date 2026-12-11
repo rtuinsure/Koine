@@ -390,6 +390,23 @@ public sealed partial class DocsEmitter
     /// <summary>Writes the R10 behavioral declarations: specifications, domain services, policies.</summary>
     private static void WriteBehavioralNarrative(StringBuilder sb, ContextNode ctx)
     {
+        if (ctx.RoundingPoints.Count > 0)
+        {
+            // What a reader checking a figure needs: where it is rounded, to how many places, and how.
+            sb.Append("\n## Rounding points\n\n| Point | Decimal places | Mode |\n|---|---|---|\n");
+            foreach (RoundingDecl point in ctx.RoundingPoints)
+            {
+                sb.Append("| `").Append(point.Name).Append("` | ")
+                  .Append(point.Places?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?").Append(" | ")
+                  .Append(point.Mode switch
+                  {
+                      RoundingMode.HalfEven => "half to even",
+                      RoundingMode.HalfAwayFromZero => "half away from zero",
+                      _ => "?",
+                  }).Append(" |\n");
+            }
+        }
+
         if (ctx.Specs.Count > 0)
         {
             sb.Append("\n## Specifications\n");

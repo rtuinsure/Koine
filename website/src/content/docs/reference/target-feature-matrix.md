@@ -28,15 +28,15 @@ A construct whose cell is ❌ is left out of that target's output. Since [#2221]
 
 | Target | ✅ | 🟡 partial | 🟡 in progress | ❌ | n/a | ✅ share |
 |---|---:|---:|---:|---:|---:|---:|
-| **C#** | 44 | 0 | 2 | 0 | 0 | 96% |
-| **TypeScript** | 45 | 0 | 0 | 1 | 0 | 98% |
-| **Python** | 45 | 0 | 0 | 1 | 0 | 98% |
-| **PHP** | 41 | 0 | 0 | 5 | 0 | 89% |
-| **Rust** | 40 | 0 | 0 | 6 | 0 | 87% |
-| **Java** | 45 | 0 | 0 | 1 | 0 | 98% |
-| **Kotlin** | 43 | 0 | 0 | 3 | 0 | 93% |
+| **C#** | 45 | 0 | 2 | 0 | 0 | 96% |
+| **TypeScript** | 45 | 0 | 0 | 2 | 0 | 96% |
+| **Python** | 45 | 0 | 0 | 2 | 0 | 96% |
+| **PHP** | 41 | 0 | 0 | 6 | 0 | 87% |
+| **Rust** | 40 | 0 | 0 | 7 | 0 | 85% |
+| **Java** | 45 | 0 | 0 | 2 | 0 | 96% |
+| **Kotlin** | 43 | 0 | 0 | 4 | 0 | 91% |
 
-Counts are over the 46 rows below. In short: **C#** is complete (two layers carry open follow-ups). **TypeScript** covers every row but numeric operations on a single value (T24). **Python** covers every row but T24: batch 3 added the application, API and realtime layers. **Java** covers every row but T24: batch 5 added the framework-free API and realtime layers. T24 is implemented for C# only; the other six targets refuse a model that uses it (`KOI1704`). **PHP** covers the tactical core, CQRS, the application layer, the layer-first layout, reference-only emit and source maps, and the infrastructure pipeline behaviors, but not the concrete repositories, the outbox, or the API and realtime layers. **Rust** covers the tactical core, including versioned aggregates, state-machine guards, specifications and domain services, plus the shared-kernel module, the layer-first layout, reference-only emit and the application layer; it misses the infrastructure, API and realtime layers. **Kotlin** covers the tactical core and, since [#2065](https://github.com/Atypical-Consulting/Koine/pull/2065), the strategic/CQRS layer, since [#2207](https://github.com/Atypical-Consulting/Koine/issues/2207) the application layer and, since [#2211](https://github.com/Atypical-Consulting/Koine/issues/2211)–[#2213](https://github.com/Atypical-Consulting/Koine/issues/2213), the dependency-free infrastructure layer; its remaining gaps are the API and realtime layers.
+Counts are over the 47 rows below. In short: **C#** is complete (two layers carry open follow-ups). **TypeScript** covers every row but numeric operations on a single value (T24) and calls of a service operation from an expression (T25). **Python** covers every row but T24 and T25: batch 3 added the application, API and realtime layers. **Java** covers every row but T24 and T25: batch 5 added the framework-free API and realtime layers. T24 and T25 are implemented for C# only; the other six targets refuse a model that uses either (`KOI1704`, `KOI1705`). **PHP** covers the tactical core, CQRS, the application layer, the layer-first layout, reference-only emit and source maps, and the infrastructure pipeline behaviors, but not the concrete repositories, the outbox, or the API and realtime layers. **Rust** covers the tactical core, including versioned aggregates, state-machine guards, specifications and domain services, plus the shared-kernel module, the layer-first layout, reference-only emit and the application layer; it misses the infrastructure, API and realtime layers. **Kotlin** covers the tactical core and, since [#2065](https://github.com/Atypical-Consulting/Koine/pull/2065), the strategic/CQRS layer, since [#2207](https://github.com/Atypical-Consulting/Koine/issues/2207) the application layer and, since [#2211](https://github.com/Atypical-Consulting/Koine/issues/2211)–[#2213](https://github.com/Atypical-Consulting/Koine/issues/2213), the dependency-free infrastructure layer; its remaining gaps are the API and realtime layers.
 
 ## Tactical
 
@@ -64,7 +64,8 @@ Counts are over the 46 rows below. In short: **C#** is complete (two layers carr
 | [T20](#ev-t20) | Collection ops + lambdas | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [T21](#ev-t21) | Optional narrowing (`??`, `isPresent`, guards) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [T22](#ev-t22) | Doc comments & `@deprecated` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [T24](#ev-t24) | Numeric operations on a single value (`abs`, `min`, `max`, `clamp`) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [T24](#ev-t24) | Numeric operations on a single value (`abs`, `min`, `max`, `clamp`, `round`) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [T25](#ev-t25) | A call of a service operation from an expression (`Rates.commission(gross, rate)`) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
 ## Application / CQRS
 
@@ -379,12 +380,21 @@ C# file names are relative to `src/Koine.Emit.CSharp/`; test names are relative 
 
 <a id="ev-t24"></a>
 
-**T24 · Numeric operations on a single value (`abs`, `min`, `max`, `clamp`)**
+**T24 · Numeric operations on a single value (`abs`, `min`, `max`, `clamp`, `round`)**
 
-`x.abs`, `a.min(b)`, `a.max(b)` and `x.clamp(low, high)` on an Int or a Decimal (ADR 0037). An expression cannot be left out of the output, so a ❌ here is not the `KOI1701` notice: a model that uses one of these does not build for that target, and each use is reported as the error `KOI1704`. The percent literal (`20%`) is not part of this row: it is an ordinary Decimal literal by the time a target sees it, so every target emits it.
+`x.abs`, `a.min(b)`, `a.max(b)` and `x.clamp(low, high)` on an Int or a Decimal (ADR 0037), and `x.round(Point)`, `x.round(places)` and `x.round(places, mode)` on a Decimal (ADR 0038). An expression cannot be left out of the output, so a ❌ here is not the `KOI1701` notice: a model that uses one of these does not build for that target, and each use is reported as the error `KOI1704`. The percent literal (`20%`) is not part of this row: it is an ordinary Decimal literal by the time a target sees it, so every target emits it.
 
-- **C#**: `CSharpExpressionTranslator.cs :: WriteMemberAccess, WriteCall` (`System.Math.Abs/Min/Max`; `clamp` is `Max(low, Min(x, high))`, never `Math.Clamp`); proven by `NumericOperationTests`, on the compiled output and on the scenario interpreter.
-- **TypeScript**, **Python**, **PHP**, **Rust**, **Java**, **Kotlin** ❌: refused with `KOI1704`; `TargetCapabilityTests.A_numeric_operation_is_emitted_or_refused_never_left_out`. No issue is open for these yet.
+- **C#**: `CSharpExpressionTranslator.cs :: WriteMemberAccess, WriteCall` (`System.Math.Abs/Min/Max`; `clamp` is `Max(low, Min(x, high))`, never `Math.Clamp`); proven by `NumericOperationTests`, on the compiled output and on the scenario interpreter. `round` is `System.Math.Round(x, places, System.MidpointRounding.ToEven | AwayFromZero)` with the places and mode the model states; proven by `RoundingTests`, on both runners.
+- **TypeScript**, **Python**, **PHP**, **Rust**, **Java**, **Kotlin** ❌: refused with `KOI1704`; `TargetCapabilityTests.A_numeric_operation_is_emitted_or_refused_never_left_out` and `A_round_is_emitted_or_refused_never_left_out`. No issue is open for these yet.
+
+<a id="ev-t25"></a>
+
+**T25 · A call of a service operation from an expression (`Rates.commission(gross, rate)`)**
+
+An expression may call an operation of a domain service of its own context, when every operation of that service has a body (ADR 0039). Row T18 is the service itself, which every target emits; this row is the call. Like T24 it is part of an expression, so a ❌ here is not the `KOI1701` notice: a model that makes such a call does not build for that target, and each call is reported as the error `KOI1705`.
+
+- **C#**: `CSharpExpressionTranslator.cs :: WriteOperationCall` (`new Rates().Commission(gross, rate)`: the generated service class is stateless and concrete); proven by `OperationCallTests`, on the compiled output and on the scenario interpreter.
+- **TypeScript**, **Python**, **PHP**, **Rust**, **Java**, **Kotlin** ❌: refused with `KOI1705`; `TargetCapabilityTests.An_operation_call_is_emitted_or_refused_never_left_out`. No issue is open for these yet.
 
 <a id="ev-a01"></a>
 

@@ -70,6 +70,7 @@ public sealed class KoineModelBuilderVisitor : KoineParserBaseVisitor<object?>
         var moduleNames = new List<string>();
         var publishes = new List<PublishDecl>();
         var subscribes = new List<SubscribeDecl>();
+        var roundingPoints = new List<RoundingDecl>();
 
         foreach (KoineParser.ContextMemberContext? member in ctx.contextMember())
         {
@@ -116,6 +117,10 @@ public sealed class KoineModelBuilderVisitor : KoineParserBaseVisitor<object?>
             {
                 subscribes.Add(BuildSubscribe(sub));
             }
+            else if (member.roundingDecl() is { } rounding)
+            {
+                roundingPoints.Add(BuildRounding(rounding));
+            }
         }
 
         // `int.TryParse`, not `Parse`: an absurd literal (e.g. `version 99999999999999999999`,
@@ -133,7 +138,8 @@ public sealed class KoineModelBuilderVisitor : KoineParserBaseVisitor<object?>
             LeadingTrivia = LeadingTriviaFor(ctx),
             TrailingTrivia = TrailingTriviaFor(ctx),
             Version = version,
-            Errors = HarvestErrors(ctx)
+            Errors = HarvestErrors(ctx),
+            RoundingPoints = roundingPoints
         };
     }
 
@@ -393,6 +399,21 @@ public sealed class KoineModelBuilderVisitor : KoineParserBaseVisitor<object?>
             Span = SpanOf(ctx)
         };
     }
+
+    // On a recovered (error) parse a setting can be missing its name or its value; both fall back to
+    // an empty string, which the validator reports as an unknown setting.
+    private RoundingDecl BuildRounding(KoineParser.RoundingDeclContext ctx) =>
+        new(
+            ctx.Identifier()?.GetText() ?? string.Empty,
+            ctx.roundingSetting()
+                .Select(s => new RoundingSetting(
+                    s.softName()?.GetText() ?? string.Empty,
+                    s.roundingValue()?.GetText() ?? string.Empty) { Span = SpanOf(s) })
+                .ToList())
+        {
+            Span = SpanOf(ctx),
+            NameSpan = ctx.Identifier() is { } name ? SpanOf(name) : SpanOf(ctx),
+        };
 
     private PublishDecl BuildPublish(KoineParser.PublishDeclContext ctx) =>
         // On a recovered (error) parse a half-typed `publishes` can be missing its event name, so the

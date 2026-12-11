@@ -55,6 +55,13 @@ public abstract class ExprWalker
     protected virtual void VisitCall(CallExpr n)
     {
         Visit(n.Target);
+        if (RoundingCall.IsWrittenAsRounding(n))
+        {
+            // `x.round(Gross)`: the argument names a rounding point (or a mode), not a value, so a
+            // member or spec of the same name is not referenced here.
+            return;
+        }
+
         foreach (Expr arg in n.Args)
         {
             Visit(arg);

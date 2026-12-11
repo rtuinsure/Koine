@@ -41,6 +41,7 @@ The core DDD vocabulary: types, fields, invariants, and the expression language.
 | Regex invariant | `invariant code matches /…/ "…"` | a `Regex.IsMatch` guard | `Coupon.code`, `Address.postalCode` |
 | Conditional invariant | `invariant status == Draft when lines.isEmpty` | `if (cond && !body) throw` | `Order` draft rule |
 | Conditional expression | `if cond then a else b` | a C# ternary | `OrderLine.payable` |
+| Rounding | `rounding Gross { places: 2, mode: halfEven }`, `x.round(Gross)`, `x.round(2)` | `System.Math.Round(x, 2, System.MidpointRounding.ToEven)`: the places and mode the model states | none yet |
 | String ops | `code.trim.upper`, `a + b` | `.Trim()`, `.ToUpperInvariant()`, string concat | `Coupon.normalized`, `Address.formatted` |
 | Collection ops + lambdas | `lines.sum(l => l.lineTotal)`, `.count`, `.all`, `.distinctBy` | LINQ (`.Sum`, `.Count`, `.All`, `.DistinctBy`); pulls `using System.Linq;` | `Order.total`, `Order` invariants |
 | Multiple contexts → namespaces | `context Catalog { … }` | one C# namespace + folder per context | all six contexts |
@@ -113,6 +114,7 @@ See [specs, services & policies](/Koine/reference/specs-services-policies/).
 | Specification | `spec IsVip on Customer = …` | an extension-method predicate `bool IsVip(this Customer x)` in `<Context>Specifications.cs`; call as `customer.IsVip()`; reusable in invariants | `Promotions.IsFreeOrder` (on `Discount`) |
 | Domain service (pure) | `service LoyaltyService { operation discountRate(…): Decimal = … }` | a `sealed class` with one expression-bodied method per operation | `Promotions.DiscountService` |
 | Domain service (seam) | `service Calc { operation run(a: Int): Int }` | an `abstract class` with abstract method seams | (any bodyless operation) |
+| Operation call | `gross: Decimal = Rates.gross(targetGross)` | `new Rates().Gross(TargetGross)` in the calling expression | every operation of the service has a body; C# only (`KOI1705` elsewhere) |
 | Policy | `policy PostToLedger when ChargeCaptured then Books.record(…)` | `IPostToLedgerPolicy` + an abstract `PostToLedgerPolicy` seam (the reaction is a doc sketch, not executed code) | `Payment.PostToLedger` |
 
 ## Identity, repositories & concurrency

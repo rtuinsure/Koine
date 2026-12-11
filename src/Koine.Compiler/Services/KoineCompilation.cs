@@ -419,6 +419,7 @@ public sealed class KoineCompilation
                     ModuleNames = existing.ModuleNames.Concat(ctx.ModuleNames).ToList(),
                     Publishes = existing.Publishes.Concat(ctx.Publishes).ToList(),
                     Subscribes = existing.Subscribes.Concat(ctx.Subscribes).ToList(),
+                    RoundingPoints = existing.RoundingPoints.Concat(ctx.RoundingPoints).ToList(),
                     Doc = existing.Doc ?? ctx.Doc,
                     Version = existing.Version ?? ctx.Version
                 };

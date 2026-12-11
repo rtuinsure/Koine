@@ -1126,7 +1126,8 @@ public sealed partial class CSharpEmitter : IEmitter
             }
 
             sb.Append(csType).Append(' ').Append(paramName).Append(" = ");
-            sb.Append(translator.Translate(m.Initializer, CSharpExpressionTranslator.NameMode.Property, EnumExpected(m, index, translator.Context)));
+            sb.Append(translator.ConstantDefault(m.Initializer)
+                ?? translator.Translate(m.Initializer, CSharpExpressionTranslator.NameMode.Property, EnumExpected(m, index, translator.Context)));
             return;
         }
 
@@ -1158,7 +1159,8 @@ public sealed partial class CSharpEmitter : IEmitter
                 break;
             case DefaultKind.ConstantDefault:
                 sb.Append(csType).Append(' ').Append(paramName).Append(" = ");
-                sb.Append(translator.Translate(m.Initializer!, CSharpExpressionTranslator.NameMode.Property, EnumExpected(m, index, translator.Context)));
+                sb.Append(translator.ConstantDefault(m.Initializer!)
+                    ?? translator.Translate(m.Initializer!, CSharpExpressionTranslator.NameMode.Property, EnumExpected(m, index, translator.Context)));
                 break;
             case DefaultKind.OptionalNull:
                 sb.Append(csType).Append(' ').Append(paramName).Append(" = null");
@@ -1924,7 +1926,9 @@ public sealed partial class CSharpEmitter : IEmitter
         }).ToList();
         foreach (Param p in commandParams)
         {
-            translator.PushLocal(p.Name);
+            // With their types: the rest of the body still needs them, to tell `amount.round(Gross)`
+            // on a Decimal from a call on some other receiver.
+            translator.PushLocal(p.Name, p.Type);
         }
 
         return conditions;

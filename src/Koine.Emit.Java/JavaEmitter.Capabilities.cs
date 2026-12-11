@@ -11,6 +11,7 @@ public sealed partial class JavaEmitter
     private static readonly FrozenSet<EmitConstruct> Unsupported = new[]
     {
         EmitConstruct.NumericOperation, // T24
+        EmitConstruct.OperationCall, // T25
     }.ToFrozenSet();
 
     /// <inheritdoc />

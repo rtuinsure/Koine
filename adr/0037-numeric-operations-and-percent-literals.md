@@ -88,4 +88,5 @@ six targets declare `NumericOperation` unsupported.
 * Bad: no remainder operator is added; `%` now means percent only, which a later modulo would have
   to spell differently.
 
-Not decided here: rounding, user-defined functions, and iteration (`range`, `fold`).
+Not decided here: user-defined functions, and iteration (`range`, `fold`). Rounding is decided in
+ADR 0038.

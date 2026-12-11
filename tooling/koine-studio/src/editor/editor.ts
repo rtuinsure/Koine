@@ -111,7 +111,7 @@ const KEYWORDS = [
   'invariant', 'matches', 'when', 'if', 'then', 'else', 'command', 'create', 'requires',
   'emit', 'states', 'event', 'integration', 'publish', 'publishes', 'subscribes', 'spec', 'on',
   'service', 'operation', 'usecase', 'policy', 'repository', 'operations', 'find',
-  'readmodel', 'from', 'query', 'now',
+  'readmodel', 'from', 'query', 'rounding', 'now',
 ];
 const KEYWORD_SET = new Set(KEYWORDS);
 

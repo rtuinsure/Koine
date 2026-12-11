@@ -1112,6 +1112,16 @@ internal sealed class ExpressionChecker
 
     private void CheckCall(CallExpr call, TypeScope scope)
     {
+        // `Rates.commission(gross, rate)`: the receiver is a service of this context, not a value. A
+        // name bound in scope wins, so a member or parameter called `Rates` keeps its meaning.
+        if (call.Target is IdentifierExpr receiver
+            && !scope.Contains(receiver.Name)
+            && OperationCall.ServiceOf(call, _index, _resolver.Context) is { } service)
+        {
+            CheckOperationCall(call, service, scope);
+            return;
+        }
+
         Check(call.Target, scope);
         var op = call.Method;
         TypeRef? target = _resolver.Infer(call.Target, scope);
@@ -1121,6 +1131,16 @@ internal sealed class ExpressionChecker
         {
             Report(DiagnosticCodes.OptionalDereference,
                 $"optional value may be null; guard with isPresent or use '??' before '.{op}'", call);
+        }
+
+        // `x.round(Gross)`, `x.round(2)`. Like the numeric calls below: only on a receiver whose type is
+        // known, and a declared spec named `round` on the receiver's own type wins.
+        if (op == RoundingCall.Op
+            && target is not null
+            && (BuiltinOps.IsNumeric(target.Name) || !_index.TryGetSpec(target.Name, op, out _)))
+        {
+            CheckRoundCall(call, target);
+            return;
         }
 
         // A numeric call on a single value (`a.min(b)`, `x.clamp(low, high)`). Only a receiver whose
@@ -1209,6 +1229,177 @@ internal sealed class ExpressionChecker
         {
             Report(DiagnosticCodes.UnknownOperation, $"unknown operation '{op}'", call);
             foreach (Expr arg in call.Args)
+            {
+                Check(arg, scope);
+            }
+        }
+    }
+
+    /// <summary>
+    /// <c>x.round(Point)</c>, <c>x.round(places)</c> or <c>x.round(places, mode)</c> on a Decimal. The
+    /// arguments are a declared rounding point's name, a whole number and a mode's name: none is a
+    /// value, so none is checked as an expression, and none may be computed.
+    /// </summary>
+    private void CheckRoundCall(CallExpr call, TypeRef target)
+    {
+        const string Shape = "a rounding point's name ('x.round(Gross)'), or a number of decimal places and optionally a mode ('x.round(2)', 'x.round(2, halfAwayFromZero)')";
+        var ok = true;
+
+        if (target.Name != "Decimal")
+        {
+            Report(DiagnosticCodes.NumericOperationOnNonNumeric,
+                target.Name == "Int"
+                    ? "operation 'round' applies to a Decimal; an Int has no decimal places to round"
+                    : $"operation 'round' applies to a Decimal, not to '{target.Name}'",
+                call);
+            ok = false;
+        }
+
+        switch (call.Args)
+        {
+            case [IdentifierExpr point, ..]:
+                if (!_index.TryGetRoundingPoint(point.Name, out _))
+                {
+                    Report(DiagnosticCodes.UnknownRoundingPoint,
+                        $"'{point.Name}' is not a declared rounding point; declare 'rounding {point.Name} {{ places: 2  mode: halfEven }}' in a context, or give a number of decimal places. The places of a rounding are written in the model, never computed",
+                        point);
+                    ok = false;
+                }
+
+                if (call.Args.Count > 1)
+                {
+                    Report(DiagnosticCodes.OperationArgument,
+                        $"rounding point '{point.Name}' states its own mode; 'round' at a point takes the point's name alone", call.Args[1]);
+                    ok = false;
+                }
+
+                break;
+
+            case [LiteralExpr { Kind: LiteralKind.Int } places, ..] when call.Args.Count <= 2:
+                if (RoundingCall.PlacesOf(places) is null)
+                {
+                    Report(DiagnosticCodes.OperationArgument,
+                        $"the decimal places of a 'round' are a whole number from 0 to {RoundingDecl.MaxPlaces}, not {places.Text}", places);
+                    ok = false;
+                }
+
+                if (call.Args.Count == 2
+                    && (call.Args[1] is not IdentifierExpr mode || RoundingDecl.ParseMode(mode.Name) is null))
+                {
+                    Report(DiagnosticCodes.OperationArgument,
+                        "the mode of a 'round' is 'halfEven' or 'halfAwayFromZero'", call.Args[1]);
+                    ok = false;
+                }
+
+                break;
+
+            default:
+                Report(DiagnosticCodes.OperationArgument, $"operation 'round' expects {Shape}", call);
+                ok = false;
+                break;
+        }
+
+        // A point that is declared but not well-formed is reported at its declaration (KOI0225).
+        if (ok && RoundingCall.Resolve(call, _index) is not null)
+        {
+            _index.NoteNumericOperation(call);
+        }
+    }
+
+    /// <summary>
+    /// A call of a domain-service operation: <c>Rates.commission(gross, rate)</c>. The operation must
+    /// have a body, as must every other operation of its service, and each argument must be assignable
+    /// to its parameter. A call that passes is recorded on the index as a resolved operation call.
+    /// </summary>
+    private void CheckOperationCall(CallExpr call, ServiceDecl service, TypeScope scope)
+    {
+        var name = $"{service.Name}.{call.Method}";
+        OperationDecl? operation = service.Operations.FirstOrDefault(o => o.Name == call.Method);
+        if (operation is null)
+        {
+            Report(DiagnosticCodes.InvalidOperationCall,
+                $"service '{service.Name}' has no operation '{call.Method}'", call);
+            CheckArguments();
+            return;
+        }
+
+        if (!OperationCall.HasCallableName(operation))
+        {
+            // `x.round(Gross)` is the rounding, and its arguments name a point or a mode, not values. A
+            // call spelt the same way would have its arguments read as those, so it is not a call.
+            Report(DiagnosticCodes.InvalidOperationCall,
+                $"operation '{name}' cannot be called from an expression, because '.{RoundingCall.Op}(...)' is the rounding; give the operation another name",
+                call);
+            CheckArguments();
+            return;
+        }
+
+        var ok = true;
+        if (operation.Body is null)
+        {
+            Report(DiagnosticCodes.InvalidOperationCall,
+                $"operation '{name}' has no body, so the model cannot call it; give it one with '= expression'", call);
+            ok = false;
+        }
+        else if (!OperationCall.IsCallable(service))
+        {
+            var seam = service.Operations.First(o => o.Body is null).Name;
+            Report(DiagnosticCodes.InvalidOperationCall,
+                $"operation '{name}' cannot be called, because service '{service.Name}' also has '{seam}', which has no body; move the formulas to a service of their own",
+                call);
+            ok = false;
+        }
+
+        if (call.Args.Count != operation.Parameters.Count)
+        {
+            var expects = operation.Parameters.Count == 1 ? "1 argument" : $"{operation.Parameters.Count} arguments";
+            Report(DiagnosticCodes.InvalidOperationCall,
+                $"operation '{name}' expects {expects}, not {call.Args.Count}", call);
+            CheckArguments();
+            return;
+        }
+
+        for (var i = 0; i < call.Args.Count; i++)
+        {
+            Expr arg = call.Args[i];
+            Param parameter = operation.Parameters[i];
+            if (arg is LambdaExpr)
+            {
+                Report(DiagnosticCodes.InvalidOperationCall,
+                    $"operation '{name}' takes a value for '{parameter.Name}', not a lambda", arg);
+                ok = false;
+                continue;
+            }
+
+            Check(arg, scope, parameter.Type);
+            TypeRef? type = ResolveEnumOperand(arg, parameter.Type, scope) ?? EffectiveType(arg, scope);
+            if (type is null)
+            {
+                continue;
+            }
+
+            if (!parameter.Type.IsOptional && IsUnguardedOptional(arg, type, scope))
+            {
+                Report(DiagnosticCodes.OptionalDereference,
+                    $"optional value may be null; guard with isPresent or use '??' before passing it as '{parameter.Name}' of '{name}'", arg);
+                ok = false;
+            }
+            else if (!Assignable(type, parameter.Type))
+            {
+                Report(DiagnosticCodes.InvalidOperationCall,
+                    $"argument '{parameter.Name}' of '{name}' is '{FullName(type)}', which is not assignable to '{FullName(parameter.Type)}'", arg);
+                ok = false;
+            }
+        }
+
+        if (ok)
+        {
+            _index.NoteOperationCall(call, new OperationCall.Resolved(service, operation));
+        }
+
+        void CheckArguments()
+        {
+            foreach (Expr arg in call.Args.Where(a => a is not LambdaExpr))
             {
                 Check(arg, scope);
             }

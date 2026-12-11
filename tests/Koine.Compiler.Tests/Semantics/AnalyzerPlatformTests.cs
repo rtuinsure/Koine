@@ -67,6 +67,7 @@ public class AnalyzerPlatformTests
             "koine.reference-discipline",
             "koine.satisfiability",
             "koine.cross-context-type",
+            "koine.rounding-points",
         });
     }
 

@@ -82,6 +82,13 @@ INTEGRATION        : 'integration' ;
 PUBLISH            : 'publish' ;
 PUBLISHES          : 'publishes' ;
 SUBSCRIBES         : 'subscribes' ;
+
+// A named rounding point (`rounding Gross { places: 2  mode: halfEven }`). A soft keyword, like the
+// other declaration keywords: it is in the parser's declKeyword, so a member, a parameter, a lambda
+// parameter, an expression name or a type reference may still be spelt `rounding`. What a bare
+// Identifier names cannot: a declared type, an enum member, a command, an event (as for `value`,
+// `event` and the rest of declKeyword).
+ROUNDING           : 'rounding' ;
 WHEN       : 'when' ;
 IF         : 'if' ;
 THEN       : 'then' ;

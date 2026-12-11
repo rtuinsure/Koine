@@ -48,6 +48,7 @@ internal static class EmittedCodePolicy
         {
             "Action", "Func", "Array", "Object", "String", "StringComparison", "StringComparer", "Char", "Boolean",
             "Byte", "Int16", "Int32", "Int64", "UInt16", "UInt32", "UInt64", "Single", "Double", "Decimal", "Math",
+            "MidpointRounding", // the mode argument of the System.Math.Round a `x.round(…)` emits; an enum
             "Guid", "DateTime", "DateTimeOffset", "DateOnly", "TimeOnly", "TimeSpan", "HashCode", "Nullable",
             "IComparable", "IEquatable", "IFormattable", "Enum", "ValueType", "Lazy", "Range", "Index",
             "ReadOnlySpan", "Span", "MemoryExtensions",

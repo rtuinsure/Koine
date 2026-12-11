@@ -14,6 +14,7 @@ public sealed partial class RustEmitter
         EmitConstruct.ApiLayer,            // O04 #2172
         EmitConstruct.RealtimeLayer,       // O05 #2173
         EmitConstruct.NumericOperation,    // T24
+        EmitConstruct.OperationCall, // T25
     }.ToFrozenSet();
 
     /// <inheritdoc />

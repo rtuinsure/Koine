@@ -53,7 +53,7 @@ public static class GbnfExporter
         // no-version case (ident→"{") and the with-version case (int→"{"), both of which are
         // word→punct and do not require a mandatory space.
         ("context", "\"context\" req_ws ident (req_ws \"version\" req_ws int)? ws \"{\" ws (context-member ws)* \"}\""),
-        ("context-member", "import-decl | module-decl | type-decl | spec-decl | service-decl | policy-decl | readmodel-decl | query-decl | publish-decl | subscribe-decl"),
+        ("context-member", "import-decl | module-decl | type-decl | spec-decl | service-decl | policy-decl | readmodel-decl | query-decl | publish-decl | subscribe-decl | rounding-decl"),
 
         // ---- Context map & integration wiring (R14) -----------------------
         ("contextmap", "\"contextmap\" ws \"{\" ws (relation ws)* \"}\""),
@@ -72,6 +72,13 @@ public static class GbnfExporter
         ("module-decl", "\"module\" req_ws ident ws \"{\" ws (module-member ws)* \"}\""),
         ("module-member", "type-decl | module-decl"),
         ("publish-decl", "\"publishes\" req_ws type-name"),
+        // A named rounding point: `rounding Gross { places: 2  mode: halfEven }` (parser roundingDecl).
+        // The parser's ( roundingSetting ( COMMA? roundingSetting )* COMMA? )?: a comma after any
+        // setting, the last included, is optional.
+        ("rounding-decl", "\"rounding\" req_ws ident ws \"{\" ws (rounding-setting (ws \",\")? ws)* \"}\""),
+        ("rounding-setting", "soft-name ws \":\" ws rounding-value"),
+        // Any one literal or name; the validator (KOI0225) says which values a setting takes.
+        ("rounding-value", "\"-\"? (decimal | int) | string | soft-name"),
         ("subscribe-decl", "\"subscribes\" req_ws type-name \".\" type-name"),
 
         // ---- Type declarations --------------------------------------------
@@ -145,7 +152,7 @@ public static class GbnfExporter
         ("soft-name", "ident | decl-keyword | \"when\" | \"if\" | \"then\" | \"else\""),
         ("type-name", "ident | decl-keyword"),
         ("expr-name", "ident | decl-keyword | \"when\""),
-        ("decl-keyword", "\"context\" | \"value\" | \"quantity\" | \"entity\" | \"aggregate\" | \"enum\" | \"identified\" | \"by\" | \"root\" | \"command\" | \"requires\" | \"result\" | \"event\" | \"emit\" | \"states\" | \"create\" | \"spec\" | \"on\" | \"service\" | \"operation\" | \"policy\" | \"as\" | \"natural\" | \"sequence\" | \"guid\" | \"versioned\" | \"repository\" | \"operations\" | \"find\" | \"usecase\" | \"readmodel\" | \"from\" | \"query\" | \"import\" | \"module\" | \"acl\" | \"integration\" | \"publish\" | \"publishes\" | \"subscribes\" | \"version\" | \"let\" | \"in\""),
+        ("decl-keyword", "\"context\" | \"value\" | \"quantity\" | \"entity\" | \"aggregate\" | \"enum\" | \"identified\" | \"by\" | \"root\" | \"command\" | \"requires\" | \"result\" | \"event\" | \"emit\" | \"states\" | \"create\" | \"spec\" | \"on\" | \"service\" | \"operation\" | \"policy\" | \"as\" | \"natural\" | \"sequence\" | \"guid\" | \"versioned\" | \"repository\" | \"operations\" | \"find\" | \"usecase\" | \"readmodel\" | \"from\" | \"query\" | \"import\" | \"module\" | \"acl\" | \"integration\" | \"publish\" | \"publishes\" | \"subscribes\" | \"version\" | \"let\" | \"in\" | \"rounding\""),
 
         // ---- Expression sublanguage (precedence-climbing) -----------------
         // Mirrors KoineParser.g4: lowest precedence (let / when-guard) climbs to the
