@@ -161,7 +161,8 @@ public sealed partial class CSharpEmitter
     /// Emits <c>UnitOfWork : IUnitOfWork</c> over the context's <c>DbContext</c>: one repository
     /// property per aggregate (declaration order, pluralized like the contract) plus
     /// <c>SaveChangesAsync</c>. When the context has a versioned aggregate, a stale write is caught and
-    /// rethrown as the runtime <c>ConcurrencyConflictException</c>.
+    /// rethrown as the runtime <c>ConcurrencyConflictException</c>. A save that throws for any reason
+    /// discards the context's tracked changes first (see <see cref="WriteUnitOfWorkSave"/>).
     /// </summary>
     private EmittedFile EmitUnitOfWorkImpl(EmitContext emit, string context, IReadOnlyList<AggregateDecl> aggregates, bool publishesEvents)
     {
@@ -236,50 +237,72 @@ public sealed partial class CSharpEmitter
     /// Writes <c>SaveChangesAsync</c> across two independent axes: a publishing context first flushes
     /// its pending integration events to the outbox (so they persist in the same transaction), and a
     /// versioned context maps EF Core's <c>DbUpdateConcurrencyException</c> to the runtime
-    /// <c>ConcurrencyConflictException</c>. The flag-free case is a one-line passthrough.
+    /// <c>ConcurrencyConflictException</c>.
+    /// <para>Every shape wraps that in one catch-all that discards the context's tracked changes and
+    /// rethrows. A failed EF Core save leaves its entities tracked (and its outbox rows added), so
+    /// without the discard a LATER save in the same scope — an unrelated command sharing the scoped
+    /// <c>DbContext</c> — would write the failed command's aggregate change and outbox rows even though
+    /// that command's caller was told it failed. The catch is bare so cancellation is covered too. The
+    /// price is that a failed save cannot be retried by saving again (there is nothing left to write):
+    /// the command has to be run again.</para>
+    /// <para>The concurrency mapping sits INSIDE the catch-all, so it reads the conflicting entry
+    /// (and its database values) before the change tracker is cleared, and the
+    /// <c>ConcurrencyConflictException</c> it throws — or a failure of its own database read — still
+    /// passes through the discard.</para>
     /// </summary>
     private static void WriteUnitOfWorkSave(StringBuilder sb, bool hasVersioned, bool publishesEvents)
     {
-        // Simplest shape: no outbox flush and no concurrency mapping → a direct passthrough.
-        if (!hasVersioned && !publishesEvents)
-        {
-            sb.Append(Indent).Append("public Task<int> SaveChangesAsync(CancellationToken ct = default)\n");
-            sb.Append(Indent).Append(Indent).Append("=> _context.SaveChangesAsync(ct);\n");
-            return;
-        }
+        var body = Indent + Indent + Indent;
 
         sb.Append(Indent).Append("public async Task<int> SaveChangesAsync(CancellationToken ct = default)\n");
         sb.Append(Indent).Append("{\n");
+        sb.Append(Indent).Append(Indent).Append("try\n");
+        sb.Append(Indent).Append(Indent).Append("{\n");
 
         if (publishesEvents)
         {
-            sb.Append(Indent).Append(Indent).Append("foreach (var integrationEvent in _outbox)\n");
-            sb.Append(Indent).Append(Indent).Append("{\n");
-            sb.Append(Indent).Append(Indent).Append(Indent).Append("_context.Set<OutboxMessage>().Add(OutboxMessage.From(integrationEvent));\n");
-            sb.Append(Indent).Append(Indent).Append("}\n\n");
-            sb.Append(Indent).Append(Indent).Append("_outbox.Clear();\n\n");
+            // Inside the try: serializing an event can throw part-way through the loop, and the rows
+            // already added must then be discarded with everything else.
+            sb.Append(body).Append("foreach (var integrationEvent in _outbox)\n");
+            sb.Append(body).Append("{\n");
+            sb.Append(body).Append(Indent).Append("_context.Set<OutboxMessage>().Add(OutboxMessage.From(integrationEvent));\n");
+            sb.Append(body).Append("}\n\n");
+            sb.Append(body).Append("_outbox.Clear();\n\n");
         }
 
         if (hasVersioned)
         {
-            sb.Append(Indent).Append(Indent).Append("try\n");
-            sb.Append(Indent).Append(Indent).Append("{\n");
-            sb.Append(Indent).Append(Indent).Append(Indent).Append("return await _context.SaveChangesAsync(ct);\n");
-            sb.Append(Indent).Append(Indent).Append("}\n");
-            sb.Append(Indent).Append(Indent).Append("catch (DbUpdateConcurrencyException ex)\n");
-            sb.Append(Indent).Append(Indent).Append("{\n");
-            sb.Append(Indent).Append(Indent).Append(Indent).Append("var entry = ex.Entries[0];\n");
-            sb.Append(Indent).Append(Indent).Append(Indent).Append("var expected = (int)(entry.Property(\"Version\").CurrentValue ?? 0);\n");
-            sb.Append(Indent).Append(Indent).Append(Indent).Append("var databaseValues = await entry.GetDatabaseValuesAsync(ct);\n");
-            sb.Append(Indent).Append(Indent).Append(Indent).Append("var actual = databaseValues is null ? 0 : (int)(databaseValues[\"Version\"] ?? 0);\n");
-            sb.Append(Indent).Append(Indent).Append(Indent).Append("throw new ConcurrencyConflictException(entry.Metadata.DisplayName(), expected, actual);\n");
-            sb.Append(Indent).Append(Indent).Append("}\n");
+            sb.Append(body).Append("try\n");
+            sb.Append(body).Append("{\n");
+            sb.Append(body).Append(Indent).Append("return await _context.SaveChangesAsync(ct);\n");
+            sb.Append(body).Append("}\n");
+            sb.Append(body).Append("catch (DbUpdateConcurrencyException ex)\n");
+            sb.Append(body).Append("{\n");
+            sb.Append(body).Append(Indent).Append("var entry = ex.Entries[0];\n");
+            sb.Append(body).Append(Indent).Append("var expected = (int)(entry.Property(\"Version\").CurrentValue ?? 0);\n");
+            sb.Append(body).Append(Indent).Append("var databaseValues = await entry.GetDatabaseValuesAsync(ct);\n");
+            sb.Append(body).Append(Indent).Append("var actual = databaseValues is null ? 0 : (int)(databaseValues[\"Version\"] ?? 0);\n");
+            sb.Append(body).Append(Indent).Append("throw new ConcurrencyConflictException(entry.Metadata.DisplayName(), expected, actual);\n");
+            sb.Append(body).Append("}\n");
         }
         else
         {
-            sb.Append(Indent).Append(Indent).Append("return await _context.SaveChangesAsync(ct);\n");
+            sb.Append(body).Append("return await _context.SaveChangesAsync(ct);\n");
         }
 
+        sb.Append(Indent).Append(Indent).Append("}\n");
+        sb.Append(Indent).Append(Indent).Append("catch\n");
+        sb.Append(Indent).Append(Indent).Append("{\n");
+        sb.Append(body).Append("// A failed or cancelled save must not leave this unit of work's changes tracked: a later\n");
+        sb.Append(body).Append("// save in the same scope would write them. Run the command again to retry.\n");
+        if (publishesEvents)
+        {
+            sb.Append(body).Append("_outbox.Clear();\n");
+        }
+
+        sb.Append(body).Append("_context.ChangeTracker.Clear();\n");
+        sb.Append(body).Append("throw;\n");
+        sb.Append(Indent).Append(Indent).Append("}\n");
         sb.Append(Indent).Append("}\n");
     }
 }

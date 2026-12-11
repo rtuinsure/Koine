@@ -843,13 +843,29 @@ public sealed partial class CSharpEmitter
             sb.Append(Indent).Append("public async Task<TResponse> Handle(TRequest request, MediatR.RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)\n");
             sb.Append(Indent).Append("{\n");
             sb.Append(Indent).Append(Indent).Append("var response = await next();\n");
-            sb.Append(Indent).Append(Indent).Append("await _unitOfWork.SaveChangesAsync(cancellationToken);\n");
             if (dispatches)
             {
+                // The accumulator is SCOPED, so events left parked by a commit that failed would be
+                // drained — and dispatched — by the next request in the same scope, after ITS commit,
+                // announcing a change that was never saved. Drop them before rethrowing.
+                sb.Append(Indent).Append(Indent).Append("try\n");
+                sb.Append(Indent).Append(Indent).Append("{\n");
+                sb.Append(Indent).Append(Indent).Append(Indent).Append("await _unitOfWork.SaveChangesAsync(cancellationToken);\n");
+                sb.Append(Indent).Append(Indent).Append("}\n");
+                sb.Append(Indent).Append(Indent).Append("catch\n");
+                sb.Append(Indent).Append(Indent).Append("{\n");
+                sb.Append(Indent).Append(Indent).Append(Indent).Append("// The commit failed: its recorded events must never be dispatched, not even by a later request in this scope.\n");
+                sb.Append(Indent).Append(Indent).Append(Indent).Append("_accumulator.Drain();\n");
+                sb.Append(Indent).Append(Indent).Append(Indent).Append("throw;\n");
+                sb.Append(Indent).Append(Indent).Append("}\n\n");
                 sb.Append(Indent).Append(Indent).Append("foreach (var domainEvent in _accumulator.Drain())\n");
                 sb.Append(Indent).Append(Indent).Append("{\n");
                 sb.Append(Indent).Append(Indent).Append(Indent).Append("await _dispatcher.DispatchAsync(domainEvent, cancellationToken);\n");
                 sb.Append(Indent).Append(Indent).Append("}\n\n");
+            }
+            else
+            {
+                sb.Append(Indent).Append(Indent).Append("await _unitOfWork.SaveChangesAsync(cancellationToken);\n");
             }
 
             sb.Append(Indent).Append(Indent).Append("return response;\n");

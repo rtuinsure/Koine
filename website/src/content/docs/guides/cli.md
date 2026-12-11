@@ -253,7 +253,7 @@ Per bounded context, the infrastructure layer adds (under an `Infrastructure/` f
 
 - a `<Context>DbContext : DbContext` with one `DbSet` per aggregate root;
 - an `IEntityTypeConfiguration<Root>` per aggregate — value objects → owned types (a scalar value object → `OwnsOne`; a value-object **collection** → `OwnsMany`, backed by a mutable `List<T>` with `PropertyAccessMode.Field` and a surrogate key so it round-trips), the `versioned` token → `IsRowVersion()`, smart enums → `HasConversion` value converters, strongly-typed IDs → key converters;
-- a concrete `<Root>Repository : I<Root>Repository` and a `UnitOfWork : IUnitOfWork`;
+- a concrete `<Root>Repository : I<Root>Repository` and a `UnitOfWork : IUnitOfWork` — when its `SaveChangesAsync` throws (a database failure, a cancellation, a concurrency conflict) it first discards the `DbContext`'s tracked changes and pending outbox rows, so a later save in the same scope cannot write the failed command's work; saving again writes nothing, so run the command again to retry;
 - a transactional `OutboxMessage` table + an `IntegrationEventDispatcher` (only when the context publishes an integration event);
 - an `Add<Context>Infrastructure(this IServiceCollection, Action<DbContextOptionsBuilder>)` DI extension — you supply the database provider, so the emitter stays provider-agnostic.
 

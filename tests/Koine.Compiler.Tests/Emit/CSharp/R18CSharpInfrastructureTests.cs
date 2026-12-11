@@ -267,8 +267,11 @@ public class R18CSharpInfrastructureTests
         result.Success.ShouldBeTrue(string.Join("\n", result.Diagnostics.Select(d => d.ToString())));
         var uow = File(result.Files, "Catalog/Infrastructure/UnitOfWork.cs");
 
-        uow.Contents.ShouldContain("=> _context.SaveChangesAsync(ct);");
+        uow.Contents.ShouldContain("return await _context.SaveChangesAsync(ct);");
         uow.Contents.ShouldNotContain("DbUpdateConcurrencyException");
+        // Plain, but not a bare passthrough: a failed save still discards the tracked changes, so a
+        // later save in the same scope cannot write them (see R18CSharpInfrastructureFailedSaveTests).
+        uow.Contents.ShouldContain("_context.ChangeTracker.Clear();");
     }
 
     // ----------------------------------------------------------------------
