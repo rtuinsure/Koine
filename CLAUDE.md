@@ -210,3 +210,27 @@ Touch the layers in order and keep the boundary clean: grammar (`.g4`) → build
 → semantic model (`Ast/`) → validators (`Semantics/`) → emitter (`Koine.Emit.<Target>`) → tests (a new
 `R##…Tests.cs` with snapshot + Roslyn coverage). Never leak a C# concept into `Ast/`. Update `README.md`
 / `website/` reference docs and the feature catalogue when a construct's emitted shape changes.
+
+### Getting a change right the first time
+
+These rules come from rework on this fork: each one names a mistake that a later review had to catch.
+
+- **Fix the pattern, not the instance.** Before fixing a bug, search for every path that shares its
+  cause (the same helper, the same `BuiltinOps` set, the same visitor case, the same emitter method)
+  and fix and test them together. A fix that covers one call site is usually found incomplete one
+  review later.
+- **No new warnings.** `RS0016` (a public member missing from `src/Koine.Compiler/PublicAPI.Unshipped.txt`)
+  is only a warning here, so read the build output: a new public member goes into that file in the
+  same change.
+- **Review the fix, not just the feature.** After fixing review findings, read the fix diff on its
+  own before calling the work done. Fixes have introduced regressions here (a not-found fix that
+  assumed every identity has `.Value`).
+
+More specific rules live beside the code they govern and load when you work there:
+
+| File | Covers |
+|---|---|
+| [`src/Koine.Compiler/Semantics/CLAUDE.md`](src/Koine.Compiler/Semantics/CLAUDE.md) | Where a check goes, and the variants a check must handle |
+| [`src/Koine.Compiler/Services/CLAUDE.md`](src/Koine.Compiler/Services/CLAUDE.md) | Target refusals (`KOI17xx`) |
+| [`src/Koine.Emit.CSharp/CLAUDE.md`](src/Koine.Emit.CSharp/CLAUDE.md) | The variants an emitted shape must cover |
+| [`tests/Koine.Compiler.Tests/CLAUDE.md`](tests/Koine.Compiler.Tests/CLAUDE.md) | What a test of a language change must prove |
