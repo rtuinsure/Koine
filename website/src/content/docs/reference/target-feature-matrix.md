@@ -17,7 +17,7 @@ Only the **code** targets are compared. The spec/doc emitters (`glossary`, `docs
 |---|---|
 | ✅ | Supported: emits idiomatic code that compiles, proven by a snapshot and (for most rows) a real-toolchain test. |
 | 🟡 | Partial: emitted, but something the C# reference does is missing; the linked issue says what. Also used for work **in progress** in an open PR or follow-up issue. |
-| ❌ | Not supported: the construct is left out of the output, and `koine build` reports a `KOI1701` warning for it (an error with `--strict-target`). |
+| ❌ | Not supported: the construct is left out of the output, and `koine build` reports a `KOI1701` warning for it (an error with `--strict-target`). A row whose evidence says *refused* is stricter: leaving the construct out would change what the code does, so the build fails with that row's own error. |
 | n/a | The concept does not apply to that language. |
 
 :::caution[Unsupported constructs are reported, not emitted]
@@ -381,7 +381,7 @@ C# file names are relative to `src/Koine.Emit.CSharp/`; test names are relative 
 
 **T23 · Conditional assignment (`field -> value when condition`)**
 
-A ❌ here is refused, not left out: a target without it would assign whether or not the condition holds, so `koine build` reports the error `KOI1703` and emits nothing ([ADR 0035](https://github.com/Atypical-Consulting/Koine/blob/main/adr/0035-conditional-assignment-is-refused-by-targets-that-lack-it.md)). `field -> if condition then value else field` works on every target.
+A ❌ here is refused, not left out: a target without it would assign whether or not the condition holds, so `koine build` reports the error `KOI1703` and emits nothing ([ADR 0035](https://github.com/Atypical-Consulting/Koine/blob/main/adr/0035-conditional-assignment-is-refused-by-targets-that-lack-it.md)). `field -> if condition then value else field` builds on every target, but it is not a substitute on a field a `states` block governs: that value is not a literal state, so no target checks it against the state machine. `KOI1703` cannot be suppressed or lowered.
 
 - **C#**: `CSharpEmitter.cs :: WriteCommand` wraps the assignment, with its state-machine guard, in `if (condition) { … }`; proven by `ConditionalAssignmentTests` (compiled and run through `ScenarioExecutor`).
 - **TypeScript** ❌: refused with `KOI1703`.

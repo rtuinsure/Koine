@@ -62,6 +62,10 @@ internal sealed class ScenarioExecutor
     private readonly ScenarioValueBinder _binder;
     private readonly ScenarioFanOutResolver _fanOut;
     private readonly IReadOnlyDictionary<string, AstPrinter> _printers;
+
+    // Which conditional assignments of the operation ran, as the interpreter decides it per statement.
+    private IReadOnlyDictionary<Transition, bool> _conditionalRan =
+        new Dictionary<Transition, bool>(ReferenceEqualityComparer.Instance);
     private readonly List<string> _notes = [];
 
     /// <summary>
@@ -112,6 +116,7 @@ internal sealed class ScenarioExecutor
 
     private ScenarioResult RunCore(Scenario s)
     {
+        _conditionalRan = ScenarioInterpreter.ConditionalAssignmentsThatRan(_sema, s);
         EntityDecl? entity = ResolveEntity(s.Target);
         if (entity is null)
         {
@@ -1199,10 +1204,8 @@ internal sealed class ScenarioExecutor
                         req.Message, ScenarioConditionRenderer.Render(req.Condition, _printers), CheckOutcome.Passed));
                     break;
 
-                // A conditional transition whose field is unchanged did not run (or assigned the value the
-                // field already had); either way there is no transition to report.
-                case Transition t when t.GetCondition() is not null
-                    && before.GetValueOrDefault(t.Field, "∅") == after.GetValueOrDefault(t.Field, "∅"):
+                // A conditional transition that did not run is not a transition to report.
+                case Transition t when ConditionalAssignmentSkipped(t, before, after):
                     break;
 
                 case Transition t:
@@ -1491,15 +1494,13 @@ internal sealed class ScenarioExecutor
                         req.Message, ScenarioConditionRenderer.Render(req.Condition, _printers), CheckOutcome.Passed));
                     break;
 
-                case Transition t when rule.StartsWith(IllegalTransitionPrefix + t.Field + " to ", StringComparison.Ordinal):
+                case Transition t when IsRefusedTransition(t, rule):
                     // The emitted state machine refused the write. The transition never happened, so it is
                     // recorded as the failed GUARD it is rather than as a transition that did not occur.
-                    steps.Add(new ScenarioStep.Precondition(
-                        rule, $"{t.Field} -> {t.Value.ToFullString().Trim()}", CheckOutcome.Failed));
+                    steps.Add(new ScenarioStep.Precondition(rule, TransitionText(t), CheckOutcome.Failed));
                     return new ViolationWalk(steps, ViolationSource.StateMachine, mutated, t.Field);
 
-                case Transition t when t.GetCondition() is not null
-                    && before.GetValueOrDefault(t.Field, "∅") == after.GetValueOrDefault(t.Field, "∅"):
+                case Transition t when ConditionalAssignmentSkipped(t, before, after):
                     break;
 
                 case Transition t:
@@ -1618,6 +1619,42 @@ internal sealed class ScenarioExecutor
 
     /// <summary>The rule string the C# emitter gives a <c>requires</c> guard: its message, or the
     /// condition's source text when it has none.</summary>
+    /// <summary>
+    /// Whether a conditional assignment left its field alone. The interpreter decides it statement by
+    /// statement, against the state the statements before it left; where it could not (an expression it
+    /// does not model), an unchanged field is taken to mean the assignment did not run.
+    /// </summary>
+    private bool ConditionalAssignmentSkipped(
+        Transition t, IReadOnlyDictionary<string, string> before, IReadOnlyDictionary<string, string> after)
+    {
+        if (t.GetCondition() is null)
+        {
+            return false;
+        }
+
+        return _conditionalRan.TryGetValue(t, out bool ran)
+            ? !ran
+            : before.GetValueOrDefault(t.Field, "∅") == after.GetValueOrDefault(t.Field, "∅");
+    }
+
+    /// <summary>
+    /// Whether <paramref name="rule"/> is the emitted state machine refusing this transition: the rule
+    /// names the field and the literal state it was to move to, so two transitions on one field (approve
+    /// or reject) are told apart. A transition whose value is not a literal state has no such guard.
+    /// </summary>
+    private static bool IsRefusedTransition(Transition t, string rule) =>
+        t.GetAssigned() is IdentifierExpr state
+        && rule == IllegalTransitionPrefix + t.Field + " to " + state.Name;
+
+    /// <summary>The transition as the model writes it: <c>field -&gt; value</c>, with its <c>when</c>.</summary>
+    private string TransitionText(Transition t)
+    {
+        string text = $"{t.Field} -> {ScenarioConditionRenderer.Render(t.GetAssigned(), _printers).Trim()}";
+        return t.GetCondition() is { } condition
+            ? $"{text} when {ScenarioConditionRenderer.Render(condition, _printers).Trim()}"
+            : text;
+    }
+
     private static string RuleOf(RequiresClause requires) => requires.Message ?? RuleTextOf(requires.Condition);
 
     /// <summary>The rule string the C# emitter gives an <c>invariant</c>: its message, or the condition's

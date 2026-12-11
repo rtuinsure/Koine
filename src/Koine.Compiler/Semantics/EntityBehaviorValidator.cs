@@ -172,6 +172,13 @@ internal static class EntityBehaviorValidator
                             {
                                 narrowed[tr.Field] = KoineType.From(target.Type with { IsOptional = false }, index);
                             }
+                            else if (narrowed.ContainsKey(tr.Field)
+                                && checker.EffectiveType(tr.GetAssigned(), scope) is not { IsOptional: false })
+                            {
+                                // A later assignment, conditional or not, of a value that may be absent
+                                // ends the narrowing an earlier assignment established.
+                                narrowed.Remove(tr.Field);
+                            }
                         }
                         break;
 
@@ -725,6 +732,18 @@ internal static class EntityBehaviorValidator
         result.Name == ModelIndex.ListTypeName ? result.Element?.Name ?? "" : result.Name;
 
     /// <summary>
+    /// A command's <c>field -&gt; value when condition</c> is a conditional assignment (the field keeps
+    /// its value when the condition fails). A factory's initialization has no earlier value to keep, so
+    /// the same guard there is refused rather than emitted as the rule form (<c>!condition || value</c>)
+    /// a guard is everywhere else.
+    /// </summary>
+    private static Diagnostic GuardedAssignment(string field, Expr value, string fallback) =>
+        Diagnostic.Error(DiagnosticCodes.GuardedAssignment,
+            $"cannot initialize '{field}' conditionally: a new aggregate has no earlier value to keep. " +
+            $"Write '{field} -> if <condition> then <value> else {fallback}'",
+            value.Span);
+
+    /// <summary>
     /// When the transitioned field has a state machine and the value is a literal
     /// state of that enum, flags a target that NO rule can reach (always-illegal).
     /// </summary>
@@ -747,18 +766,6 @@ internal static class EntityBehaviorValidator
     /// only ever satisfy MORE readily, never wrongly deny — so it deliberately keeps the flat, 1-arg
     /// overload rather than threading context through it too.
     /// </remarks>
-    /// <summary>
-    /// A command's <c>field -&gt; value when condition</c> is a conditional assignment (the field keeps
-    /// its value when the condition fails). A factory's initialization has no earlier value to keep, so
-    /// the same guard there is refused rather than emitted as the rule form (<c>!condition || value</c>)
-    /// a guard is everywhere else.
-    /// </summary>
-    private static Diagnostic GuardedAssignment(string field, Expr value, string fallback) =>
-        Diagnostic.Error(DiagnosticCodes.GuardedAssignment,
-            $"cannot initialize '{field}' conditionally: a new aggregate has no earlier value to keep. " +
-            $"Write '{field} -> if <condition> then <value> else {fallback}'",
-            value.Span);
-
     private static void CheckTransitionReachable(
         EntityDecl entity, Transition tr, Member target, ModelIndex index, TypeResolver resolver, List<Diagnostic> diagnostics)
     {
