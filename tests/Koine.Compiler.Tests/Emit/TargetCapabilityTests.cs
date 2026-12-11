@@ -463,6 +463,50 @@ public class TargetCapabilityTests
         Koi1704(new KoineCompiler().Compile(sources, new CSharpEmitter())).ShouldBeEmpty();
     }
 
+    private const string NumericOperationInABinding =
+        "context Lending {\n" +
+        "  aggregate Loans root Loan {\n" +
+        "    entity Loan identified by LoanId {\n" +
+        "      days: Int = 0\n" +
+        "      command extend(by: Int) {\n" +
+        "        days -> days + by\n" +
+        "      }\n" +
+        "    }\n" +
+        "  }\n" +
+        "  service LoanService {\n" +
+        "    usecase Extend(loan: LoanId, by: Int) = Loan[loan].extend(by: by.abs)\n" +
+        "  }\n" +
+        "}\n";
+
+    [Theory]
+    [MemberData(nameof(Targets))]
+    public void A_numeric_operation_in_a_binding_the_target_leaves_out_is_not_refused(string target)
+    {
+        var emitter = Create(target);
+        var result = new KoineCompiler().Compile([new SourceFile("lending.koi", NumericOperationInABinding)], emitter);
+
+        // The binding is either emitted (with the operation) or left out with its arguments (KOI1701).
+        // Either way there is no expression the target was asked to write and cannot.
+        Koi1704(result).ShouldBeEmpty();
+        result.Success.ShouldBeTrue(string.Join("\n", result.Diagnostics.Select(d => d.ToString())));
+        if (emitter.UnsupportedConstructs.Contains(EmitConstruct.UseCaseBinding))
+        {
+            Koi1701(result).ShouldContain(d => d.Properties!["construct"] == nameof(EmitConstruct.UseCaseBinding));
+        }
+    }
+
+    [Fact]
+    public void A_numeric_operation_outside_the_binding_is_still_refused()
+    {
+        string source = NumericOperationInABinding.Replace("days -> days + by", "days -> (days + by).abs");
+        source.ShouldNotBe(NumericOperationInABinding);
+
+        var result = new KoineCompiler().Compile([new SourceFile("lending.koi", source)], Create("typescript"));
+
+        result.Success.ShouldBeFalse();
+        Koi1704(result).ShouldHaveSingleItem().Properties!["operation"].ShouldBe("abs");
+    }
+
     [Fact]
     public void Only_csharp_implements_numeric_operations_for_now()
     {

@@ -157,10 +157,39 @@ internal static class TargetCapabilityCheck
         // Numeric operations on a single value. The checker recorded each one it resolved (it alone
         // knows `x.abs` is the built-in and not a user member named `abs`). An expression cannot be
         // left out of the output, so this is an error, not the KOI1701 notice.
+        // The one place an expression IS left out is a use-case binding on a target that does not emit
+        // bindings (reported above as KOI1701): its arguments are never written, so an operation in
+        // them is nothing the target has to implement.
         if (unsupported.Contains(EmitConstruct.NumericOperation))
         {
+            var leftOut = new NodesIn();
+            if (unsupported.Contains(EmitConstruct.UseCaseBinding) || unsupported.Contains(EmitConstruct.UseCase))
+            {
+                foreach (var binding in model.Contexts
+                    .SelectMany(ctx => ctx.Services)
+                    .SelectMany(service => service.UseCases)
+                    .Select(useCase => useCase.Binding)
+                    .OfType<BehaviorCall>())
+                {
+                    if (binding.Instance is { } instance)
+                    {
+                        leftOut.Visit(instance);
+                    }
+
+                    foreach (var arg in binding.Args)
+                    {
+                        leftOut.Visit(arg.Value);
+                    }
+                }
+            }
+
             foreach (var use in index.NumericOperations)
             {
+                if (leftOut.Nodes.Contains(use))
+                {
+                    continue;
+                }
+
                 var op = use is CallExpr call ? call.Method : ((MemberAccessExpr)use).MemberName;
                 diagnostics.Add(Diagnostic.Error(
                     DiagnosticCodes.NumericOperationUnsupportedByTarget,
@@ -238,4 +267,22 @@ internal static class TargetCapabilityCheck
         EmitConstruct.SourceMaps => "source maps",
         _ => construct.ToString(),
     };
+
+    /// <summary>Every call and member access under the expressions it is shown, by reference.</summary>
+    private sealed class NodesIn : ExprWalker
+    {
+        public HashSet<Expr> Nodes { get; } = new(ReferenceEqualityComparer.Instance);
+
+        protected override void VisitCall(CallExpr n)
+        {
+            Nodes.Add(n);
+            base.VisitCall(n);
+        }
+
+        protected override void VisitMemberAccess(MemberAccessExpr n)
+        {
+            Nodes.Add(n);
+            base.VisitMemberAccess(n);
+        }
+    }
 }
