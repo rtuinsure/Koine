@@ -150,6 +150,11 @@ internal static class EntityBehaviorValidator
                         else
                         {
                             var errorsBefore = diagnostics.Count;
+                            if ((ExpressionChecker.GuardUnderLet(tr.Value) ?? ExpressionChecker.GuardUnderLet(tr.GetAssigned())) is { } buried)
+                            {
+                                diagnostics.Add(GuardUnderLetDiagnostic(tr.Field, buried));
+                            }
+
                             if (tr.GetCondition() is { } condition)
                             {
                                 checker.CheckAssignmentCondition(condition, tr.Field, scope);
@@ -417,7 +422,7 @@ internal static class EntityBehaviorValidator
                                     $"field '{init.Field}' is initialized more than once in factory '{factory.Name}'", init.Span));
                             }
 
-                            if (init.Value is GuardExpr)
+                            if (init.Value is GuardExpr || ExpressionChecker.GuardUnderLet(init.Value) is not null)
                             {
                                 diagnostics.Add(GuardedAssignment(init.Field, init.Value, fallback: "<other value>"));
                             }
@@ -742,6 +747,12 @@ internal static class EntityBehaviorValidator
             $"cannot initialize '{field}' conditionally: a new aggregate has no earlier value to keep. " +
             $"Write '{field} -> if <condition> then <value> else {fallback}'",
             value.Span);
+
+    private static Diagnostic GuardUnderLetDiagnostic(string field, GuardExpr guard) =>
+        Diagnostic.Error(DiagnosticCodes.GuardedAssignment,
+            $"the 'when' in the assignment of '{field}' is inside a 'let', so it is not the assignment's condition. " +
+            $"Write '{field} -> <value> when <condition>' with the 'let' inside the value or the condition",
+            guard.Span);
 
     /// <summary>
     /// When the transitioned field has a state machine and the value is a literal

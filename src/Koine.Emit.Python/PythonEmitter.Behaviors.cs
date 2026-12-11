@@ -172,7 +172,10 @@ public sealed partial class PythonEmitter
 
         // 2. State transitions: direct field reassignment (the entity is NOT frozen). When a state
         //    machine governs the field, a reachability guard precedes the assignment (mirroring the
-        //    C# `WriteStateMachineGuard`) — unless it would just restate a precondition.
+        //    C# `WriteStateMachineGuard`) — unless it would just restate a precondition. A precondition
+        //    speaks of the state the command started in, so that holds only for the first assignment
+        //    of the field in this body.
+        var assignedEarlier = new HashSet<string>(StringComparer.Ordinal);
         foreach (Transition tr in transitions)
         {
             var expectedEnum = memberTypes.TryGetValue(tr.Field, out TypeRef? ft) && index.Classify(ft.Qualifier ?? translator.Context, ft.Name) == TypeKind.Enum
@@ -192,10 +195,12 @@ public sealed partial class PythonEmitter
 
             if (expectedEnum is not null
                 && BuildStateMachineConditions(entity, tr, expectedEnum, translator, index, cmd.Parameters) is { } conds
-                && !(conds.Count == 1 && requiresConds.Contains(conds[0].Positive)))
+                && !(conds.Count == 1 && requiresConds.Contains(conds[0].Positive) && !assignedEarlier.Contains(tr.Field)))
             {
                 WriteStateMachineGuard(sb, entityName, conds, tr.Field, ((IdentifierExpr)tr.GetAssigned()).Name);
             }
+
+            assignedEarlier.Add(tr.Field);
 
             // A transition assigns STRAIGHT INTO the target member's declared slot, so its value is
             // reconciled against that member's declared type (#1887) through the same

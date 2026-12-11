@@ -96,8 +96,27 @@ internal sealed class ExpressionChecker
             case GuardExpr g:
                 // `body when cond`: the body is only evaluated when cond holds, so a
                 // presence check in cond narrows the body's optional fields.
-                Check(g.Condition, scope);
+                if (ReferenceEquals(g, _assignmentCondition))
+                {
+                    // The assignment's own condition is not part of the value; KOI0510 judges it.
+                    string? assigned = _assignedField;
+                    _assignedField = null;
+                    try
+                    {
+                        Check(g.Condition, scope);
+                    }
+                    finally
+                    {
+                        _assignedField = assigned;
+                    }
+                }
+                else
+                {
+                    Check(g.Condition, scope);
+                }
+
                 CheckNarrowed(g.Body, scope, g.Condition, positive: true, expected);
+                CheckGuardInsideAssignedValue(g, scope);
                 break;
 
             case BinaryExpr b:
@@ -1274,6 +1293,91 @@ internal sealed class ExpressionChecker
         }
     }
 
+    /// <summary>The field whose assigned value is being checked, or <c>null</c> outside one.</summary>
+    private string? _assignedField;
+
+    /// <summary>The <c>when</c> that is the assignment's own condition, or <c>null</c>.</summary>
+    private GuardExpr? _assignmentCondition;
+
+    /// <summary>The guards of that value which are not "inside" it: the assignment's own condition, and one the validator refuses under a <c>let</c>.</summary>
+    private readonly HashSet<GuardExpr> _assignmentGuards = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>
+    /// The guard of <c>let x = … in value when condition</c>: a <c>let</c> binds looser than
+    /// <c>when</c>, so the guard is the let's body and not the assignment's condition. Read as the rule
+    /// form it would assign unconditionally, which is never what the line says, so it is refused.
+    /// </summary>
+    internal static GuardExpr? GuardUnderLet(Expr value)
+    {
+        if (value is not LetExpr)
+        {
+            return null;
+        }
+
+        Expr body = value;
+        while (body is LetExpr let)
+        {
+            body = let.Body;
+        }
+
+        return body as GuardExpr;
+    }
+
+    /// <summary>
+    /// A <c>when</c> inside an assigned value (an operand, a branch of an <c>if</c>, a lambda body) is
+    /// the rule form, "this holds when that does", and the emitters write it only where the value
+    /// before it is a plain Bool. After anything else, an optional Bool included, they would write
+    /// the value and drop the condition, so it is refused here, where the <c>let</c> and lambda names
+    /// the value reads are in scope.
+    /// </summary>
+    private void CheckGuardInsideAssignedValue(GuardExpr guard, TypeScope scope)
+    {
+        if (_assignedField is null || _assignmentGuards.Contains(guard)
+            || _resolver.Infer(guard.Body, scope) is not { } type
+            || type is { Name: "Bool", IsOptional: false })
+        {
+            return;
+        }
+
+        var why = TypeResolver.IsBool(type)
+            ? "an optional Bool, which a rule cannot be"
+            : $"a '{FullName(type)}', not a Bool";
+        Report(DiagnosticCodes.GuardedAssignment,
+            $"the 'when' inside the value assigned to '{_assignedField}' follows {why}, so it is not a rule and would be dropped. " +
+            "Write 'if <condition> then <value> else <other value>'",
+            guard);
+    }
+
+    private void CheckAssignedValue(Expr value, TypeRef field, string fieldName, TypeScope scope)
+    {
+        _assignedField = fieldName;
+        _assignmentGuards.Clear();
+        if (value is GuardExpr condition)
+        {
+            _assignmentCondition = condition;
+            _assignmentGuards.Add(condition);
+            if (GuardUnderLet(condition.Body) is { } buriedInValue)
+            {
+                _assignmentGuards.Add(buriedInValue);
+            }
+        }
+        else if (GuardUnderLet(value) is { } buried)
+        {
+            _assignmentGuards.Add(buried);
+        }
+
+        try
+        {
+            Check(value, scope, field);
+        }
+        finally
+        {
+            _assignedField = null;
+            _assignmentCondition = null;
+            _assignmentGuards.Clear();
+        }
+    }
+
     /// <summary>
     /// Validates a state-transition value against the target field's type: the
     /// value's identifiers/ops are checked, a bare enum member is resolved against
@@ -1281,7 +1385,7 @@ internal sealed class ExpressionChecker
     /// </summary>
     public void CheckTransitionValue(Expr value, TypeRef field, string fieldName, TypeScope scope)
     {
-        Check(value, scope, field);
+        CheckAssignedValue(value, field, fieldName, scope);
 
         // A conditional assignment: the guard was checked above (its condition, and its body narrowed
         // by it); the type that has to fit the field is the assigned value's, not the guard's.
@@ -1316,7 +1420,7 @@ internal sealed class ExpressionChecker
     /// </summary>
     public void CheckInitializationValue(Expr value, TypeRef field, string fieldName, TypeScope scope)
     {
-        Check(value, scope, field);
+        CheckAssignedValue(value, field, fieldName, scope);
 
         TypeRef? type = ResolveEnumOperand(value, field, scope) ?? EffectiveType(value, scope);
         if (type is null)

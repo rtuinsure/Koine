@@ -62,13 +62,19 @@ internal sealed class ScenarioInterpreter
     /// the state the statements before it left. A statement whose condition could not be evaluated, or
     /// that a failed precondition kept from being reached, has no entry. The scenario executor uses this
     /// to report the assignments the emitted code actually made, which the state before and after the
-    /// whole command cannot tell apart. Never throws.
+    /// whole command cannot tell apart. <paramref name="changedFields"/> are the fields the
+    /// interpretation moved to a different value, so the executor can tell when the emitted code
+    /// disagreed with it. Never throws.
     /// </summary>
     internal static IReadOnlyDictionary<Transition, bool> ConditionalAssignmentsThatRan(
-        SemanticModel sema, Scenario scenario)
+        SemanticModel sema, Scenario scenario, out IReadOnlySet<string> changedFields)
     {
         var interpreter = new ScenarioInterpreter(sema, sourcesByFile: null);
-        interpreter.RunCore(scenario);
+        ScenarioResult predicted = interpreter.RunCore(scenario);
+        changedFields = predicted.Steps.OfType<ScenarioStep.Transition>()
+            .Where(step => step.From != step.To)
+            .Select(step => step.Field)
+            .ToHashSet(StringComparer.Ordinal);
         return interpreter._conditionalRan;
     }
 

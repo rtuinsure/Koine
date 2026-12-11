@@ -25,6 +25,7 @@ public class ConditionalAssignmentEdgeCaseTests
         "",
         "    entity Payment identified by PaymentId {",
         "      amount: Decimal",
+        "      qty: Int = 3",
         "      flagged: Bool = false",
         "      flag: Bool = true",
         "      note: String = \"\"",
@@ -59,6 +60,10 @@ public class ConditionalAssignmentEdgeCaseTests
         "",
         "      command reflag(limit: Decimal) {",
         "        flagged -> true when amount > limit",
+        "      }",
+        "",
+        "      command even() {",
+        "        flagged -> true when qty / 2 * 2 == qty",
         "      }",
         "    }",
         "  }",
@@ -214,9 +219,274 @@ public class ConditionalAssignmentEdgeCaseTests
         Koi1703(result).Count.ShouldBe(expected);
     }
 
+    [Fact]
+    public void The_refusal_survives_an_error_the_build_suppresses_elsewhere()
+    {
+        // `stage -> Closed` from a state no rule leads out of is KOI0703. Suppressed, it no longer
+        // stops the emit, so it must not stop the target check either.
+        string source = Model.Replace(
+            "        stage -> Closed when b",
+            "        stage -> Closed when b\n      }\n\n      command reopen() {\n        stage -> Open // koine:disable KOI0703");
+        source.ShouldNotBe(Model);
+        Compile(source, new CSharpEmitter()).Diagnostics.ShouldNotContain(d => d.Code == DiagnosticCodes.UnreachableTransition);
+
+        CompileResult result = Compile(source, new TypeScriptEmitter());
+
+        result.Success.ShouldBeFalse();
+        result.Files.ShouldBeEmpty();
+        Koi1703(result).ShouldNotBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("flagged -> let big = amount > limit in true when big")]
+    [InlineData("note -> let big = amount > limit, huge = big in \"large\" when huge")]
+    [InlineData("stage -> let big = amount > limit in Review when big")]
+    public void A_when_under_a_let_is_not_a_condition_and_is_refused(string assignment)
+    {
+        string source = Model.Replace("        flagged -> true when amount > limit", "        " + assignment);
+        source.ShouldNotBe(Model);
+
+        CompileResult result = Compile(source, new CSharpEmitter());
+
+        result.Success.ShouldBeFalse();
+        Diagnostic refused = result.Diagnostics.Single(d => d.Severity == DiagnosticSeverity.Error);
+        refused.Code.ShouldBe(DiagnosticCodes.GuardedAssignment);
+        refused.Message.ShouldContain("inside a 'let'");
+    }
+
+    [Fact]
+    public void A_when_after_a_value_that_is_not_a_Bool_inside_a_value_is_refused()
+    {
+        // In a branch of an `if` the guard is not the assignment's condition, and "large" is no rule.
+        string source = Model.Replace(
+            "        flagged -> true when amount > limit",
+            "        note -> if amount > 1 then (\"large\" when amount > limit) else note");
+        source.ShouldNotBe(Model);
+
+        CompileResult result = Compile(source, new CSharpEmitter());
+
+        result.Success.ShouldBeFalse();
+        Diagnostic refused = result.Diagnostics.Single(d => d.Severity == DiagnosticSeverity.Error);
+        refused.Code.ShouldBe(DiagnosticCodes.GuardedAssignment);
+        refused.Message.ShouldContain("not a Bool");
+    }
+
+    [Theory]
+    // A let name: the guard's body has a type only where the let is in scope.
+    [InlineData("note -> if amount > 1 then (let s = \"x\" in s when amount > limit) else note", "'String'")]
+    [InlineData("note -> let s = \"x\" in if amount > 1 then (s when amount > limit) else note", "'String'")]
+    // A lambda parameter.
+    [InlineData("qty -> counts.sum(n => n when amount > limit)", "'Int'")]
+    // A rule is a plain Bool: the emitters write the body alone after an optional one.
+    [InlineData("flagged -> (maybe when amount > limit) ?? false", "optional Bool")]
+    [InlineData("maybe -> if amount > 1 then (maybe when amount > limit) else maybe", "optional Bool")]
+    public void A_when_the_emitters_would_drop_inside_a_value_is_refused(string assignment, string why)
+    {
+        string source = Model
+            .Replace("      flagged: Bool = false", "      flagged: Bool = false\n      maybe: Bool?\n      counts: List<Int>")
+            .Replace("        flagged -> true when amount > limit", "        " + assignment);
+        source.ShouldContain(assignment);
+
+        CompileResult result = Compile(source, new CSharpEmitter());
+
+        result.Success.ShouldBeFalse();
+        Diagnostic refused = result.Diagnostics.Single(d => d.Severity == DiagnosticSeverity.Error);
+        refused.Code.ShouldBe(DiagnosticCodes.GuardedAssignment);
+        refused.Message.ShouldContain(why);
+        refused.Message.ShouldContain("would be dropped");
+    }
+
+    [Fact]
+    public void A_when_under_a_let_in_the_value_of_a_conditional_assignment_is_refused()
+    {
+        // The outer `when` is the condition; the inner one is buried under the let and would vanish.
+        string source = Model.Replace(
+            "        flagged -> true when amount > limit",
+            "        note -> (let s = \"x\" in s when flag) when amount > limit");
+        source.ShouldNotBe(Model);
+
+        CompileResult result = Compile(source, new CSharpEmitter());
+
+        result.Success.ShouldBeFalse();
+        Diagnostic refused = result.Diagnostics.Single(d => d.Severity == DiagnosticSeverity.Error);
+        refused.Code.ShouldBe(DiagnosticCodes.GuardedAssignment);
+        refused.Message.ShouldContain("inside a 'let'");
+    }
+
+    [Fact]
+    public void A_condition_that_is_itself_a_when_is_judged_as_a_condition_only()
+    {
+        // `"x" when flag` is the condition: KOI0510 reports it once, and the value check stays out of it.
+        string source = Model.Replace(
+            "        flagged -> true when amount > limit",
+            "        flagged -> true when (\"x\" when flag)");
+        source.ShouldNotBe(Model);
+
+        CompileResult result = Compile(source, new CSharpEmitter());
+
+        result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)
+            .Select(d => d.Code).ShouldBe([DiagnosticCodes.AssignmentConditionNotBoolean]);
+    }
+
+    [Fact]
+    public void A_Bool_rule_that_reads_a_let_or_lambda_name_inside_a_value_is_still_the_rule_form()
+    {
+        string source = Model
+            .Replace("      flagged: Bool = false", "      flagged: Bool = false\n      counts: List<Int>")
+            .Replace(
+                "        flagged -> true when amount > limit",
+                "        flagged -> let big = amount > limit in (flag when big) && counts.all(n => n > 0 when big)");
+        source.ShouldContain("counts.all");
+
+        CompileResult result = Compile(source, new CSharpEmitter());
+
+        result.Success.ShouldBeTrue(string.Join("\n", result.Diagnostics.Select(d => d.ToString())));
+        string payment = result.Files.Single(f => f.RelativePath.EndsWith("Payment.cs", StringComparison.Ordinal)).Contents;
+        payment.ShouldContain("((!big || Flag) && Counts.All(n => (!big || n > 0)))");
+    }
+
+    [Fact]
+    public void A_let_inside_the_condition_or_the_value_is_still_a_conditional_assignment()
+    {
+        string source = Model.Replace(
+            "        flagged -> true when amount > limit",
+            "        flagged -> (let on = true in on) when (let big = amount > limit in big)");
+        source.ShouldNotBe(Model);
+
+        CompileResult result = Compile(source, new CSharpEmitter());
+
+        result.Success.ShouldBeTrue(string.Join("\n", result.Diagnostics.Select(d => d.ToString())));
+    }
+
+    [Fact]
+    public void A_factory_initialization_with_a_when_under_a_let_is_refused_too()
+    {
+        string source = string.Join("\n",
+            "context Billing {",
+            "  aggregate Payments root Payment {",
+            "    entity Payment identified by PaymentId {",
+            "      amount: Decimal",
+            "      flagged: Bool = false",
+            "      create open(amount: Decimal) {",
+            "        amount -> amount",
+            "        flagged -> let big = amount > 10 in true when big",
+            "      }",
+            "    }",
+            "  }",
+            "}",
+            "");
+
+        CompileResult result = Compile(source, new CSharpEmitter());
+
+        result.Success.ShouldBeFalse();
+        result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)
+            .ShouldAllBe(d => d.Code == DiagnosticCodes.GuardedAssignment);
+    }
+
+    // `requires stage == Open` restates the guard of the FIRST transition out of Open only. Once
+    // `stage -> Review` may have run, `stage -> Closed` (legal from Open alone) has to be checked.
+    private static readonly string TwoTransitions = string.Join("\n",
+        "context Billing {",
+        "  enum Stage { Open, Review, Closed }",
+        "",
+        "  aggregate Payments root Payment {",
+        "    entity Payment identified by PaymentId {",
+        "      amount: Decimal",
+        "      stage: Stage = Open",
+        "",
+        "      states stage {",
+        "        Open -> Review, Closed",
+        "      }",
+        "",
+        "      command settle(big: Bool, done: Bool) {",
+        "        requires stage == Open",
+        "        stage -> Review when big",
+        "        stage -> Closed when done",
+        "      }",
+        "    }",
+        "  }",
+        "}",
+        "");
+
+    [Fact]
+    public void A_second_transition_keeps_its_guard_although_a_precondition_names_its_source()
+    {
+        CompileResult csharp = Compile(TwoTransitions, new CSharpEmitter());
+        csharp.Success.ShouldBeTrue(string.Join("\n", csharp.Diagnostics.Select(d => d.ToString())));
+        string payment = csharp.Files.Single(f => f.RelativePath.EndsWith("Payment.cs", StringComparison.Ordinal)).Contents;
+        payment.ShouldNotContain("illegal transition of stage to Review");
+        payment.ShouldContain("illegal transition of stage to Closed");
+
+        CompileResult python = Compile(TwoTransitions, new PythonEmitter());
+        python.Success.ShouldBeTrue(string.Join("\n", python.Diagnostics.Select(d => d.ToString())));
+        string paymentPy = python.Files.Single(f => f.RelativePath.EndsWith("payment.py", StringComparison.Ordinal)).Contents;
+        paymentPy.ShouldNotContain("illegal transition of stage to Review");
+        paymentPy.ShouldContain("illegal transition of stage to Closed");
+    }
+
+    [Theory]
+    [InlineData(true, false, "Review")]
+    [InlineData(false, true, "Closed")]
+    [InlineData(false, false, "Open")]
+    public void One_of_two_transitions_out_of_the_same_state_runs(bool big, bool done, string expected)
+    {
+        ScenarioResult result = RunTwoTransitions(big, done);
+
+        result.Ok.ShouldBeTrue(string.Join(" | ", result.Notes));
+        result.ResultingState["stage"].ShouldBe(expected);
+    }
+
+    [Fact]
+    public void Two_transitions_in_one_command_cannot_make_a_move_the_state_machine_forbids()
+    {
+        // Open -> Review runs, and Review -> Closed is not a rule.
+        ScenarioResult result = RunTwoTransitions(big: true, done: true);
+
+        result.Ok.ShouldBeFalse();
+        result.Steps.OfType<ScenarioStep.Precondition>()
+            .Single(p => p.Outcome == CheckOutcome.Failed)
+            .Message.ShouldBe("illegal transition of stage to Closed");
+    }
+
+    private static ScenarioResult RunTwoTransitions(bool big, bool done)
+    {
+        var (model, diagnostics) = new KoineCompiler().Parse(TwoTransitions);
+        diagnostics.ShouldBeEmpty();
+        return ScenarioExecutor.Run(new SemanticModel(model!), new Scenario(
+            Target: "Payment",
+            Operation: "settle",
+            Given: new Dictionary<string, ScenarioValue>(StringComparer.Ordinal)
+            {
+                ["amount"] = ScenarioValue.FromDecimal(1m),
+                ["stage"] = ScenarioValue.Enum("Open"),
+            },
+            Args: new Dictionary<string, ScenarioValue>(StringComparer.Ordinal)
+            {
+                ["big"] = ScenarioValue.FromBool(big),
+                ["done"] = ScenarioValue.FromBool(done),
+            }));
+    }
+
     // ------------------------------------------------------------------
     // What the scenario runners report
     // ------------------------------------------------------------------
+
+    [Fact]
+    public void The_executed_runner_reports_what_the_emitted_code_did_not_what_was_predicted()
+    {
+        // `qty / 2 * 2 == qty` with qty 3: the emitted C# divides integers (2 != 3, no assignment).
+        // Whatever the interpreter makes of the division, the field did not change, so the executed
+        // run must not report an assignment.
+        // The interpreter divides exactly (1.5 * 2 == 3) and so predicts the assignment: the two
+        // disagree, which is the case under test.
+        Transitions(ScenarioInterpreter.Run(Sema.Value, Payment("even"))).ShouldHaveSingleItem();
+
+        ScenarioResult result = ScenarioExecutor.Run(Sema.Value, Payment("even"));
+
+        result.Ok.ShouldBeTrue(string.Join(" | ", result.Notes));
+        result.ResultingState["flagged"].ShouldBe("false");
+        Transitions(result).ShouldBeEmpty();
+    }
 
     [Theory]
     [MemberData(nameof(Runners))]

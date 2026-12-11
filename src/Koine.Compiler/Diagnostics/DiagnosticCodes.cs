@@ -353,7 +353,7 @@ public static class DiagnosticCodes
             [AggregateSelectorOptional] = D(AggregateSelectorOptional, "A sum/min/max selector's inferred type is optional.", DiagnosticCategory.Optionality, DiagnosticSeverity.Error),
 
             // ---- Commands & transitions --------------------------------------
-            [GuardedAssignment] = D(GuardedAssignment, "An initialization in a factory body carries a 'when' guard. A new aggregate has no earlier value to keep, so the initialization cannot be conditional; write 'field -> if condition then value else other'.", DiagnosticCategory.Commands, DiagnosticSeverity.Error),
+            [GuardedAssignment] = D(GuardedAssignment, "A 'when' guard sits where an assignment cannot be conditional: on an initialization in a factory body (a new aggregate has no earlier value to keep; write 'field -> if condition then value else other'), inside a 'let' at the top of an assignment's value, where it is not the assignment's condition, or after a value that is not a Bool inside an assigned value, where it is not a rule either.", DiagnosticCategory.Commands, DiagnosticSeverity.Error),
             [AssignmentConditionNotBoolean] = D(AssignmentConditionNotBoolean, "The condition of a conditional assignment ('field -> value when condition') is not a Bool.", DiagnosticCategory.Commands, DiagnosticSeverity.Error),
             [InvalidTransitionTarget] = D(InvalidTransitionTarget, "A state transition targets something that is not a mutable field.", DiagnosticCategory.Commands, DiagnosticSeverity.Error),
             [TransitionTypeMismatch] = D(TransitionTypeMismatch, "A state transition assigns a value of an incompatible type.", DiagnosticCategory.Commands, DiagnosticSeverity.Error),
