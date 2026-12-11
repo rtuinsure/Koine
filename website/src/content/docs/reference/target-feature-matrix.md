@@ -28,15 +28,15 @@ A construct whose cell is ❌ is left out of that target's output. Since [#2221]
 
 | Target | ✅ | 🟡 partial | 🟡 in progress | ❌ | n/a | ✅ share |
 |---|---:|---:|---:|---:|---:|---:|
-| **C#** | 44 | 0 | 2 | 0 | 0 | 96% |
-| **TypeScript** | 45 | 0 | 0 | 1 | 0 | 98% |
-| **Python** | 45 | 0 | 0 | 1 | 0 | 98% |
-| **PHP** | 41 | 0 | 0 | 5 | 0 | 89% |
-| **Rust** | 40 | 0 | 0 | 6 | 0 | 87% |
-| **Java** | 45 | 0 | 0 | 1 | 0 | 98% |
-| **Kotlin** | 43 | 0 | 0 | 3 | 0 | 93% |
+| **C#** | 45 | 0 | 2 | 0 | 0 | 96% |
+| **TypeScript** | 45 | 0 | 0 | 2 | 0 | 96% |
+| **Python** | 46 | 0 | 0 | 1 | 0 | 98% |
+| **PHP** | 41 | 0 | 0 | 6 | 0 | 87% |
+| **Rust** | 40 | 0 | 0 | 7 | 0 | 85% |
+| **Java** | 45 | 0 | 0 | 2 | 0 | 96% |
+| **Kotlin** | 43 | 0 | 0 | 4 | 0 | 91% |
 
-Counts are over the 46 rows below. In short: **C#** is complete (two layers carry open follow-ups). **TypeScript** covers every row but numeric operations on a single value (T24). **Python** covers every row but T24: batch 3 added the application, API and realtime layers. **Java** covers every row but T24: batch 5 added the framework-free API and realtime layers. T24 is implemented for C# only; the other six targets refuse a model that uses it (`KOI1704`). **PHP** covers the tactical core, CQRS, the application layer, the layer-first layout, reference-only emit and source maps, and the infrastructure pipeline behaviors, but not the concrete repositories, the outbox, or the API and realtime layers. **Rust** covers the tactical core, including versioned aggregates, state-machine guards, specifications and domain services, plus the shared-kernel module, the layer-first layout, reference-only emit and the application layer; it misses the infrastructure, API and realtime layers. **Kotlin** covers the tactical core and, since [#2065](https://github.com/Atypical-Consulting/Koine/pull/2065), the strategic/CQRS layer, since [#2207](https://github.com/Atypical-Consulting/Koine/issues/2207) the application layer and, since [#2211](https://github.com/Atypical-Consulting/Koine/issues/2211)–[#2213](https://github.com/Atypical-Consulting/Koine/issues/2213), the dependency-free infrastructure layer; its remaining gaps are the API and realtime layers.
+Counts are over the 47 rows below. In short: **C#** is complete (two layers carry open follow-ups). Conditional assignment (T23) is implemented for C# and Python so far, and numeric operations on a single value (T24) for C# only; every other target refuses a model that uses one (`KOI1703`, `KOI1704`). **TypeScript** covers every other row. **Python** covers every row but T24: batch 3 added the application, API and realtime layers. **Java** covers every other row: batch 5 added the framework-free API and realtime layers. **PHP** covers the tactical core, CQRS, the application layer, the layer-first layout, reference-only emit and source maps, and the infrastructure pipeline behaviors, but not the concrete repositories, the outbox, or the API and realtime layers. **Rust** covers the tactical core, including versioned aggregates, state-machine guards, specifications and domain services, plus the shared-kernel module, the layer-first layout, reference-only emit and the application layer; it misses the infrastructure, API and realtime layers. **Kotlin** covers the tactical core and, since [#2065](https://github.com/Atypical-Consulting/Koine/pull/2065), the strategic/CQRS layer, since [#2207](https://github.com/Atypical-Consulting/Koine/issues/2207) the application layer and, since [#2211](https://github.com/Atypical-Consulting/Koine/issues/2211)–[#2213](https://github.com/Atypical-Consulting/Koine/issues/2213), the dependency-free infrastructure layer; its remaining gaps are the API and realtime layers.
 
 ## Tactical
 
@@ -64,6 +64,7 @@ Counts are over the 46 rows below. In short: **C#** is complete (two layers carr
 | [T20](#ev-t20) | Collection ops + lambdas | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [T21](#ev-t21) | Optional narrowing (`??`, `isPresent`, guards) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [T22](#ev-t22) | Doc comments & `@deprecated` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [T23](#ev-t23) | Conditional assignment (`field -> value when condition`) | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | [T24](#ev-t24) | Numeric operations on a single value (`abs`, `min`, `max`, `clamp`) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
 ## Application / CQRS
@@ -376,6 +377,20 @@ C# file names are relative to `src/Koine.Emit.CSharp/`; test names are relative 
 - **Rust** 🟡 [#2157](https://github.com/Atypical-Consulting/Koine/issues/2157): `///` docs, but `Deprecated` is never read.
 - **Java** ✅: WriteJavadoc emits a Javadoc `@deprecated` tag plus `@Deprecated` on a deprecated type and member (record components included); `Deprecated_type_and_member_carry_the_Deprecated_annotation_at_runtime`.
 - **Kotlin** ✅: `@Deprecated("reason")` on deprecated types and members next to the KDoc; KotlinParityBatch1Tests.
+
+<a id="ev-t23"></a>
+
+**T23 · Conditional assignment (`field -> value when condition`)**
+
+A ❌ here is refused, not left out: a target without it would assign whether or not the condition holds, so `koine build` reports the error `KOI1703` and emits nothing ([ADR 0035](https://github.com/Atypical-Consulting/Koine/blob/main/adr/0035-conditional-assignment-is-refused-by-targets-that-lack-it.md)). `field -> if condition then value else field` works on every target.
+
+- **C#**: `CSharpEmitter.cs :: WriteCommand` wraps the assignment, with its state-machine guard, in `if (condition) { … }`; proven by `ConditionalAssignmentTests` (compiled and run through `ScenarioExecutor`).
+- **TypeScript** ❌: refused with `KOI1703`.
+- **Python**: `PythonEmitter.Behaviors.cs :: WriteCommand` writes the assignment, with its state-machine guard, under `if condition:`; proven by `PythonConditionalAssignmentTests` (the emitted package is run; `mypy --strict` where installed).
+- **PHP** ❌: refused with `KOI1703`.
+- **Rust** ❌: refused with `KOI1703`.
+- **Java** ❌: refused with `KOI1703`.
+- **Kotlin** ❌: refused with `KOI1703`.
 
 <a id="ev-t24"></a>
 

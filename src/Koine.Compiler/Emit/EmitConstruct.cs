@@ -58,6 +58,13 @@ public enum EmitConstruct
     SourceMaps,
 
     /// <summary>
+    /// A conditional assignment in a command body: <c>field -&gt; value when condition</c>. Unlike every
+    /// other construct, a target that lacks it cannot leave it out: it would assign unconditionally.
+    /// So a use of it on such a target is an ERROR (<c>KOI1703</c>), never the <c>KOI1701</c> warning.
+    /// </summary>
+    ConditionalAssignment,
+
+    /// <summary>
     /// A numeric operation on a single value: <c>x.abs</c>, <c>a.min(b)</c>, <c>a.max(b)</c>,
     /// <c>x.clamp(low, high)</c> [T24]. Unlike the constructs above, an expression cannot be left out
     /// of the generated code, so a use of one on a target that lacks it is an ERROR (<c>KOI1704</c>),

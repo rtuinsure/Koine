@@ -143,6 +143,100 @@ public class R5CommandTests
         Diagnose(src).ShouldContain(d => d.Code == DiagnosticCodes.TransitionTypeMismatch);
     }
 
+    // G02.7, ADR 0035: `field -> value when condition` is a conditional assignment.
+
+    private static string Reviewing(string assignment) =>
+        "context C {\n  enum Stage { Open, Review, Closed }\n  entity E identified by EId {\n    amount: Decimal\n    qty: Int?\n" +
+        "    flagged: Bool = false\n    note: String = \"\"\n    stage: Stage = Open\n" +
+        "    states stage {\n      Open -> Review\n    }\n" +
+        $"    command review {{ {assignment} }}\n  }}\n}}\n";
+
+    [Theory]
+    [InlineData("flagged -> true when amount > 1000")]
+    [InlineData("note -> \"large\" when amount > 1000")]
+    [InlineData("flagged -> (true when amount > 1000)")]    // parentheses do not change what it is
+    [InlineData("stage -> Review when amount > 1000")]      // a bare enum member still binds to the field's enum
+    [InlineData("note -> \"some\" when qty.isPresent")]
+    public void A_conditional_assignment_is_accepted(string assignment)
+    {
+        Diagnose(Reviewing(assignment)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void The_condition_of_an_assignment_must_be_a_Bool()
+    {
+        Diagnostic reported = Diagnose(Reviewing("flagged -> true when amount")).ShouldHaveSingleItem();
+
+        reported.Code.ShouldBe(DiagnosticCodes.AssignmentConditionNotBoolean);
+        reported.Message.ShouldContain("'flagged'");
+        reported.Message.ShouldContain("Decimal");
+    }
+
+    [Fact]
+    public void The_assigned_value_is_still_checked_against_the_field()
+    {
+        Diagnose(Reviewing("flagged -> 5 when amount > 1000"))
+            .ShouldHaveSingleItem().Code.ShouldBe(DiagnosticCodes.TransitionTypeMismatch);
+    }
+
+    [Fact]
+    public void A_conditional_transition_to_an_unreachable_state_is_still_reported()
+    {
+        // No rule of `states stage` leads to Closed, condition or not.
+        Diagnose(Reviewing("stage -> Closed when amount > 1000"))
+            .ShouldContain(d => d.Code == DiagnosticCodes.UnreachableTransition);
+    }
+
+    [Fact]
+    public void A_conditional_assignment_does_not_narrow_the_field_for_a_later_event()
+    {
+        // An unconditional `shippedAt -> at` makes a later bare read of the optional member non-optional
+        // (#1840). A conditional one may not have run, so the read stays optional and is refused.
+        static string Shipping(string assignment) =>
+            "context C {\n  aggregate Orders root Order {\n    event Shipped { at: Instant }\n" +
+            "    entity Order identified by OrderId {\n      urgent: Bool = false\n      shippedAt: Instant?\n" +
+            $"      command ship(at: Instant) {{\n        {assignment}\n        emit Shipped(at: shippedAt)\n      }}\n    }}\n  }}\n}}\n";
+
+        Diagnose(Shipping("shippedAt -> at")).ShouldBeEmpty();
+        Diagnose(Shipping("shippedAt -> at when urgent")).ShouldNotBeEmpty();
+    }
+
+    [Fact]
+    public void A_guard_on_a_factory_initialization_is_refused()
+    {
+        const string src =
+            "context C {\n  entity E identified by EId {\n    amount: Decimal\n    note: String = \"\"\n" +
+            "    create open(amount: Decimal) { amount -> amount  note -> \"large\" when amount > 1000 }\n  }\n}\n";
+
+        Diagnostic refused = Diagnose(src).ShouldHaveSingleItem();
+        refused.Code.ShouldBe(DiagnosticCodes.GuardedAssignment);
+        refused.Message.ShouldContain("no earlier value to keep");
+    }
+
+    [Theory]
+    // The spelling that works on every target.
+    [InlineData("flagged -> if amount > 1000 then true else flagged")]
+    // A guard below the top of a Bool value is still the rule form it always was.
+    [InlineData("flagged -> flagged && (amount > 0 when flagged)")]
+    public void An_assignment_without_a_top_level_guard_is_unconditional(string assignment)
+    {
+        var src =
+            "context C {\n  entity E identified by EId {\n    amount: Decimal\n    flagged: Bool = false\n" +
+            $"    command review {{ {assignment} }}\n  }}\n}}\n";
+
+        Diagnose(src).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_guard_on_a_derived_member_is_untouched()
+    {
+        // The value guard on an optional derived member is a documented form, not an assignment.
+        const string src =
+            "context C {\n  entity E identified by EId {\n    qty: Int?\n    half: Int? = qty / 2 when qty.isPresent\n  }\n}\n";
+
+        Diagnose(src).ShouldBeEmpty();
+    }
+
     [Fact]
     public void Guarded_conditional_resolves_narrowed_for_transition_value()
     {

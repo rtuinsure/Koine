@@ -10,6 +10,7 @@ public sealed partial class JavaEmitter
 {
     private static readonly FrozenSet<EmitConstruct> Unsupported = new[]
     {
+        EmitConstruct.ConditionalAssignment, // T23
         EmitConstruct.NumericOperation, // T24
     }.ToFrozenSet();
 

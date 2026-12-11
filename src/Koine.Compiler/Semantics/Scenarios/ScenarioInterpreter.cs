@@ -282,7 +282,28 @@ internal sealed class ScenarioInterpreter
                 case Transition t:
                     {
                         string from = env.TryGetValue(t.Field, out ScenarioValue? prior) ? prior.Display() : "∅";
-                        ScenarioValue next = Eval(t.Value, env);
+
+                        // A conditional transition (`field -> value when condition`) assigns only when its
+                        // condition holds. A condition that cannot be evaluated leaves the field unknown:
+                        // neither its old value nor the new one is proven.
+                        ScenarioValue next;
+                        if (t.GetCondition() is { } condition)
+                        {
+                            CheckOutcome holds = Outcome(Eval(condition, env));
+                            if (holds == CheckOutcome.Failed)
+                            {
+                                break; // the field keeps its value: no transition happened
+                            }
+
+                            next = holds == CheckOutcome.Passed
+                                ? Eval(t.GetAssigned(), env)
+                                : new ScenarioValue.Unknown($"the condition of the assignment to '{t.Field}' could not be evaluated");
+                        }
+                        else
+                        {
+                            next = Eval(t.Value, env);
+                        }
+
                         env[t.Field] = next;
                         steps.Add(new ScenarioStep.Transition(t.Field, from, next.Display(), IsInitialization: false));
                         break;

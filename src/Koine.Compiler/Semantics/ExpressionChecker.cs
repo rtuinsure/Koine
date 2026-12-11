@@ -1358,9 +1358,29 @@ internal sealed class ExpressionChecker
     /// value's identifiers/ops are checked, a bare enum member is resolved against
     /// the field's enum, and an incompatible or unsafely-optional value is reported.
     /// </summary>
+    /// <summary>
+    /// Checks the condition of a conditional assignment (<c>field -&gt; value when condition</c>) is a
+    /// Bool. The condition's own operands are checked with the value, by <see cref="CheckTransitionValue"/>.
+    /// </summary>
+    public void CheckAssignmentCondition(Expr condition, string fieldName, TypeScope scope)
+    {
+        if (_resolver.Infer(condition, scope) is { } type && !TypeResolver.IsBool(type))
+        {
+            Report(DiagnosticCodes.AssignmentConditionNotBoolean,
+                $"the condition of the assignment to '{fieldName}' is '{FullName(type)}', not a Bool", condition);
+        }
+    }
+
     public void CheckTransitionValue(Expr value, TypeRef field, string fieldName, TypeScope scope)
     {
         Check(value, scope, field);
+
+        // A conditional assignment: the guard was checked above (its condition, and its body narrowed
+        // by it); the type that has to fit the field is the assigned value's, not the guard's.
+        if (value is GuardExpr guard)
+        {
+            value = guard.Body;
+        }
 
         TypeRef? type = ResolveEnumOperand(value, field, scope) ?? EffectiveType(value, scope);
         if (type is null)
