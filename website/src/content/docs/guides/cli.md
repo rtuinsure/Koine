@@ -125,10 +125,14 @@ sub-options:
 - `--app-handler-result void|aggregate|readModel` — what a command handler returns (`void` by default). `readModel` falls back to the aggregate when the root has no read model. Only commands with no declared return type are affected.
 - `--app-not-found throw|nullable|result` — how a handler treats a missing aggregate (`throw` by default). `result` is what causes `Koine.Runtime.Result<T>` to be emitted. The mode also applies to by-identity query handlers.
 
-With the layer **off** (the default), the emitted C# is byte-identical to before. Koine `usecase`
-declarations carry no binding to a specific aggregate behavior, so the generated `I<Service>`
-implementation throws `NotImplementedException` until wired — the generated command/factory handlers
-are the real entry points. The sub-options can also be set in `koine.config`
+With the layer **off** (the default), the emitted C# is byte-identical to before. A `usecase` can
+be bound to the aggregate behavior it invokes (`usecase Renew(loan: LoanId): Int = Loan[loan].renew()`,
+or `= Loan.open(...)` for a factory); the generated `I<Service>` implementation then sends the
+matching request to that behavior's generated handler. An unbound `usecase` is delegated to a handler
+Koine does not generate: it emits the request and an `I<UseCase>Handler` contract, you write the
+handler and name it in the `<Context>UseCaseHandlers` options the registration method requires (with
+`--app-mediatr` it is an ordinary `IRequestHandler`, found by MediatR's scan), and the build warns
+`KOI1702` for each one. The sub-options can also be set in `koine.config`
 (`targets.csharp.layers`, `targets.csharp.application.mediatr`, `targets.csharp.application.mapping`,
 `targets.csharp.application.dispatchEvents`, `targets.csharp.application.handlerResult`, `targets.csharp.application.notFound`). Any of them also **implies** the Application layer, so
 passing one alone is never a silent no-op.

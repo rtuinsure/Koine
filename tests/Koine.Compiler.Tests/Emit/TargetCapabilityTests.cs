@@ -405,6 +405,28 @@ public class TargetCapabilityTests
         Koi1702(CompileBoundWithLayers(new StubEmitter(EmitConstruct.UseCaseBinding), "application")).ShouldBeEmpty();
         Koi1702(CompileBoundWithLayers(new StubEmitter(EmitConstruct.ApplicationLayer), "application")).ShouldBeEmpty();
         Koi1702(CompileBoundWithLayers(new StubEmitter(EmitConstruct.UseCase), "application")).ShouldBeEmpty();
+
+        // A target says so itself: declaring nothing unsupported is not the same as having an
+        // application layer that delegates (the documentation and contract targets declare nothing).
+        Koi1702(CompileBoundWithLayers(new StubEmitter { DelegatesUnboundUseCases = false }, "application")).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("docs")]
+    [InlineData("glossary")]
+    [InlineData("openapi")]
+    [InlineData("asyncapi")]
+    public void An_unbound_use_case_is_not_reported_on_a_target_with_no_application_layer(string target)
+    {
+        Koi1702(CompileBoundWithLayers(target, "domain,application")).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void The_unbound_warning_says_what_to_do_in_both_application_modes()
+    {
+        // With MediatR the handler is found by scanning and there is nowhere to name it.
+        Koi1702(CompileBoundWithLayers("csharp", "domain,application")).ShouldHaveSingleItem()
+            .Message.ShouldContain("unless the build uses MediatR");
     }
 
     [Fact]
@@ -436,6 +458,9 @@ public class TargetCapabilityTests
         public string TargetName => "stub";
 
         public IReadOnlySet<EmitConstruct> UnsupportedConstructs { get; } = unsupported.ToHashSet();
+
+        /// <summary>Stands for a target whose application layer delegates an unbound use case.</summary>
+        public bool DelegatesUnboundUseCases { get; init; } = true;
 
         public IReadOnlyList<EmittedFile> Emit(KoineModel model) => _inner.Emit(model);
     }

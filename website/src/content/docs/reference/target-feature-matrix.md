@@ -489,7 +489,7 @@ C# file names are relative to `src/Koine.Emit.CSharp/`; test names are relative 
 
 **A10 · Use-case binding (`usecase … = Target[id].command(…)`)**
 
-- **C#**: `CSharpEmitter.Application.cs :: EmitApplicationServiceImpl, ResolveBinding, BoundUseCaseStatement`: with `--layers application` a bound use case delegates to the generated command or factory handler (or to `IMediator` in MediatR mode); proven by `UseCaseBindingTests`, which compiles the output in each handler mode and runs it end to end.
+- **C#**: `CSharpEmitter.Application.cs :: EmitApplicationServiceImpl, ResolveBinding, BoundUseCaseStatements`: with `--layers application` a bound use case delegates to the generated command or factory handler (or to `IMediator` in MediatR mode); proven by `UseCaseBindingTests`, which compiles the output in each handler mode and runs it end to end.
 - **TypeScript** ❌: the binding is validated but not emitted; the use case keeps its unbound form (an interface member, and with `--layers application` a rejecting stub).
 - **Python** ❌: as TypeScript; the use case stays an unbound seam.
 - **PHP** ❌: as TypeScript; the use case stays an unbound seam.

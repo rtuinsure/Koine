@@ -105,6 +105,10 @@ public class UseCaseBindingTests
     [InlineData("usecase U(loan: LoanId): Int = Loan[loan].close(note: \"x\", status: Open)", DiagnosticCodes.UseCaseResultMismatch)]
     [InlineData("usecase U(c: CopyId, m: MemberId): MemberId = Loan.open(copy: c, member: m)", DiagnosticCodes.UseCaseResultMismatch)]
     [InlineData("usecase U(loan: LoanId) = Loan[loan].close(note: missing, status: Open)", DiagnosticCodes.UnknownField)]
+    // A possibly-absent value where one is always expected: the selector, an argument, the result.
+    [InlineData("usecase U(loan: LoanId?) = Loan[loan].renew()", DiagnosticCodes.UseCaseInstanceSelector)]
+    [InlineData("usecase U(loan: LoanId, n: String?) = Loan[loan].close(note: n, status: Open)", DiagnosticCodes.UseCaseArgType)]
+    [InlineData("usecase U(c: CopyId?, m: MemberId) = Loan.open(copy: c, member: m)", DiagnosticCodes.UseCaseArgType)]
     public void A_wrong_binding_is_rejected(string useCase, string expectedCode)
     {
         var source = Fixture.Replace("usecase WriteOff(loan: LoanId)", useCase);

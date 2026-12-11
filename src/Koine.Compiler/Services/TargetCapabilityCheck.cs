@@ -27,7 +27,7 @@ internal static class TargetCapabilityCheck
         // asked for and emitted. The warning is kept to targets that emit a binding, so that binding the
         // use case, which is what it suggests, is something the target can act on.
         // The api and realtime layers are built on the application layer's handlers, so they bring it in.
-        var unboundThrows = EmitConstructs.RequestedBy(options).Any(c =>
+        var unboundThrows = emitter.DelegatesUnboundUseCases && EmitConstructs.RequestedBy(options).Any(c =>
                 c is EmitConstruct.ApplicationLayer or EmitConstruct.ApiLayer or EmitConstruct.RealtimeLayer)
             && !unsupported.Contains(EmitConstruct.ApplicationLayer)
             && !unsupported.Contains(EmitConstruct.UseCase)
@@ -83,7 +83,7 @@ internal static class TargetCapabilityCheck
                     {
                         diagnostics.Add(Diagnostic.Warning(
                             DiagnosticCodes.UnboundUseCaseNeedsHandler,
-                            $"Use case '{service.Name}.{useCase.Name}' is not bound to an aggregate behavior, so the '{target}' application layer delegates it to a handler it does not generate: write that handler and name it where you register the application layer, or bind the use case ('= Aggregate[id].command(...)' or '= Aggregate.factory(...)'). Set diagnostics.{DiagnosticCodes.UnboundUseCaseNeedsHandler} = none once the handler exists.",
+                            $"Use case '{service.Name}.{useCase.Name}' is not bound to an aggregate behavior, so the '{target}' application layer delegates it to a handler it does not generate: write that handler (and, unless the build uses MediatR, which finds it by scanning, name it where you register the application layer), or bind the use case ('= Aggregate[id].command(...)' or '= Aggregate.factory(...)'). Set diagnostics.{DiagnosticCodes.UnboundUseCaseNeedsHandler} = none once the handler exists.",
                             useCase.Span) with
                         {
                             Properties = new Dictionary<string, string>(StringComparer.Ordinal)

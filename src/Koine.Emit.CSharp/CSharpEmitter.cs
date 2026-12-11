@@ -18,6 +18,9 @@ public sealed partial class CSharpEmitter : IEmitter
 {
     public string TargetName => "csharp";
 
+    /// <inheritdoc />
+    public bool DelegatesUnboundUseCases => true;
+
     private const string Indent = "    ";
 
     private readonly CSharpEmitterOptions _options;

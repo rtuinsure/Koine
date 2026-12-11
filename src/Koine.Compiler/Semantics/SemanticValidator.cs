@@ -1306,6 +1306,12 @@ public sealed class SemanticValidator
 
         var identity = new TypeRef(root.IdentityName);
 
+        // A value fits where its type does and it is not a possibly-absent value going where one is
+        // always expected: the generated service passes it straight through.
+        static bool Fits(TypeRef value, TypeRef target) =>
+            MemberAnalysis.IsAssignable(value, target) && (!value.IsOptional || target.IsOptional);
+        static string Show(TypeRef type) => type.IsOptional ? type.Name + "?" : type.Name;
+
         // The instance selector: a command runs on an existing aggregate, so it must say which one; a
         // factory creates the aggregate, so there is nothing to select.
         if (cmd is not null)
@@ -1319,10 +1325,10 @@ public sealed class SemanticValidator
             else
             {
                 TypeRef? selected = resolver.Infer(binding.Instance, scope);
-                if (selected is not null && !MemberAnalysis.IsAssignable(selected, identity))
+                if (selected is not null && !Fits(selected, identity))
                 {
                     diagnostics.Add(Diagnostic.Error(DiagnosticCodes.UseCaseInstanceSelector,
-                        $"the instance selector of use case '{uc.Name}' expects '{root.IdentityName}', but the value is '{selected.Name}'",
+                        $"the instance selector of use case '{uc.Name}' expects '{root.IdentityName}', but the value is '{Show(selected)}'",
                         binding.Instance.Span));
                 }
             }
@@ -1358,10 +1364,10 @@ public sealed class SemanticValidator
             }
 
             TypeRef? valueType = resolver.Infer(arg.Value, scope);
-            if (valueType is not null && !MemberAnalysis.IsAssignable(valueType, paramType))
+            if (valueType is not null && !Fits(valueType, paramType))
             {
                 diagnostics.Add(Diagnostic.Error(DiagnosticCodes.UseCaseArgType,
-                    $"argument '{arg.Parameter}' expects '{paramType.Name}', but the value is '{valueType.Name}'", arg.Span));
+                    $"argument '{arg.Parameter}' expects '{Show(paramType)}', but the value is '{Show(valueType)}'", arg.Span));
             }
         }
 
@@ -1384,11 +1390,11 @@ public sealed class SemanticValidator
                 diagnostics.Add(Diagnostic.Error(DiagnosticCodes.UseCaseResultMismatch,
                     $"use case '{uc.Name}' declares the result '{declared.Name}', but the command '{cmd!.Name}' returns nothing", declared.Span));
             }
-            else if (!MemberAnalysis.IsAssignable(produced, declared))
+            else if (!Fits(produced, declared))
             {
                 var source = cmd is not null ? $"the command '{cmd.Name}' returns" : $"the factory '{factory!.Name}' yields";
                 diagnostics.Add(Diagnostic.Error(DiagnosticCodes.UseCaseResultMismatch,
-                    $"use case '{uc.Name}' declares the result '{declared.Name}', but {source} '{produced.Name}'", declared.Span));
+                    $"use case '{uc.Name}' declares the result '{Show(declared)}', but {source} '{Show(produced)}'", declared.Span));
             }
         }
 

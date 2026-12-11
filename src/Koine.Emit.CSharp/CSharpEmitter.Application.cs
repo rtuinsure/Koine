@@ -89,6 +89,9 @@ public sealed partial class CSharpEmitter
             .Where(f => f.RelativePath.StartsWith(applicationFolder, StringComparison.Ordinal))
             .Select(f => Path.GetFileNameWithoutExtension(f.RelativePath))
             .Concat(DeclaredTypeNames(ctx.Types))
+            // The domain layer's own types for services and policies share this namespace.
+            .Concat(ctx.Services.SelectMany(s => new[] { s.Name, "I" + s.Name, s.Name + "Application" }))
+            .Concat(ctx.Policies.SelectMany(p => new[] { CSharpNaming.ToPascalCase(p.Name) + "Policy", "I" + CSharpNaming.ToPascalCase(p.Name) + "Policy" }))
             .ToHashSet(StringComparer.Ordinal);
         foreach (ServiceDecl svc in ctx.Services.Where(s => s.UseCases.Count > 0))
         {
@@ -120,7 +123,7 @@ public sealed partial class CSharpEmitter
 
         if (registrations.Count > 0)
         {
-            files.Add(EmitDiExtension(emit, ns, registrations, dispatchesEvents));
+            files.Add(EmitDiExtension(emit, ns, registrations, dispatchesEvents, hasRequestHandlers));
         }
     }
 
@@ -161,7 +164,7 @@ public sealed partial class CSharpEmitter
         // aggregate-return is requested OR the nullable policy needs a value to return. `effectiveResult`
         // is the declared result type (nullable under the nullable policy). Defaults keep it null for a
         // void command, so the emitted handler stays byte-identical to today.
-        var nullableNotFound = _options.NotFound == CSharpNotFound.Nullable;
+        var nullableNotFound = _options.NotFound == CSharpNotFound.Nullable && !shape.NullIsAResult;
         var resultNotFound = _options.NotFound == CSharpNotFound.Result;
         // readModel projects the mutated aggregate to a read model (via the emitted To<RM>() mapper),
         // falling back to the aggregate when the root has no read model.
@@ -312,8 +315,12 @@ public sealed partial class CSharpEmitter
     /// (<see cref="PlainResult"/>, null = void), the read model a promoted void command projects to, the
     /// non-nullable value the handler produces (<see cref="BaseResult"/>, null = nothing), and the type
     /// its signature declares once the not-found policy is applied (<see cref="EffectiveResult"/>).
+    /// <see cref="NullIsAResult"/> is set under the nullable policy for a command whose own result is
+    /// optional: null is then a value the command returns, so it cannot also mean "not found", and the
+    /// handler throws on a miss as it does under the default policy.
     /// </summary>
-    private readonly record struct CommandHandlerShape(string? PlainResult, string? ReadModelName, string? BaseResult, string? EffectiveResult);
+    private readonly record struct CommandHandlerShape(
+        string? PlainResult, string? ReadModelName, string? BaseResult, string? EffectiveResult, bool NullIsAResult);
 
     /// <summary>
     /// Works out <see cref="CommandHandlerShape"/> for one command under the current options. The single
@@ -329,11 +336,14 @@ public sealed partial class CSharpEmitter
         var resultNotFound = _options.NotFound == CSharpNotFound.Result;
         var readModelName = wantsReadModel ? ReadModelForRoot(ctx, root) : null;
         var baseResult = plainResult ?? ((wantsValue || nullableNotFound || resultNotFound) ? (readModelName ?? root.Name) : null);
+        // `T??` is not a type: a result that is already optional stays as it is.
+        var nullIsAResult = nullableNotFound && cmd.ReturnType is { IsOptional: true };
         var effectiveResult = baseResult is null ? null
+            : nullIsAResult ? baseResult
             : nullableNotFound ? baseResult + "?"
             : resultNotFound ? $"Result<{baseResult}>"
             : baseResult;
-        return new CommandHandlerShape(plainResult, readModelName, baseResult, effectiveResult);
+        return new CommandHandlerShape(plainResult, readModelName, baseResult, effectiveResult, nullIsAResult);
     }
 
     /// <summary>
@@ -857,7 +867,13 @@ public sealed partial class CSharpEmitter
         var name = CSharpNaming.ToPascalCase(uc.Name);
         if (Taken(name))
         {
-            name = svc.Name + name;
+            // Qualified by the service; and numbered when another use case already has that name too.
+            var qualified = svc.Name + name;
+            name = qualified;
+            for (var n = 2; Taken(name); n++)
+            {
+                name = qualified + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
         }
 
         var seam = new UseCaseSeam(name);
@@ -1021,8 +1037,12 @@ public sealed partial class CSharpEmitter
         }
 
         sb.Append("}\n");
+        var usesLinq = svc.UseCases
+            .Where(uc => uc.Binding is not null)
+            .SelectMany(uc => uc.Binding!.Args.Select(a => a.Value).Concat(uc.Binding.Instance is { } i ? [i] : []))
+            .Any(ExprUsesLinq);
         files.Add(new EmittedFile(PathFor(emit, ns, KindFolder.Application, $"{implType}.cs"),
-            Assemble(emit, LayerNs(ns, KindFolder.Application), sb.ToString(), usesLinq: false)));
+            Assemble(emit, LayerNs(ns, KindFolder.Application), sb.ToString(), usesLinq)));
 
         registrations.Add(new AppRegistration("service", iface, implType));
     }
@@ -1148,8 +1168,9 @@ public sealed partial class CSharpEmitter
                 return lines;
             }
 
-            // The handler returns T? and null on a miss.
-            case CSharpNotFound.Nullable:
+            // The handler returns T? and null on a miss (unless null is one of the command's own results,
+            // in which case the handler throws on a miss itself and the default below applies).
+            case CSharpNotFound.Nullable when !shape.NullIsAResult:
                 return new[] { returns ? $"return {call} ?? {miss};" : $"_ = {call} ?? {miss};" };
 
             // The handler throws on a miss and returns the command's own result, if it has one.
@@ -1256,7 +1277,8 @@ public sealed partial class CSharpEmitter
     // DI registration
     // ----------------------------------------------------------------------
 
-    private EmittedFile EmitDiExtension(EmitContext emit, string ns, IReadOnlyList<AppRegistration> registrations, bool dispatchesEvents)
+    private EmittedFile EmitDiExtension(
+        EmitContext emit, string ns, IReadOnlyList<AppRegistration> registrations, bool dispatchesEvents, bool hasRequestHandlers)
     {
         var method = "Add" + ns + "Application";
         var sb = new StringBuilder();
@@ -1316,7 +1338,8 @@ public sealed partial class CSharpEmitter
             }
         }
 
-        if (_options.ApplicationMediatr)
+        // The two behaviours are emitted only for a context with a command or factory handler to wrap.
+        if (_options.ApplicationMediatr && hasRequestHandlers)
         {
             sb.Append(Indent).Append(Indent).Append("services.AddTransient(typeof(MediatR.IPipelineBehavior<,>), typeof(ValidationBehavior<,>));\n");
             sb.Append(Indent).Append(Indent).Append("services.AddTransient(typeof(MediatR.IPipelineBehavior<,>), typeof(TransactionBehavior<,>));\n");
