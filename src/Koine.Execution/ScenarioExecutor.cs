@@ -66,6 +66,10 @@ internal sealed class ScenarioExecutor
     // Which conditional assignments of the operation ran, as the interpreter decides it per statement.
     private IReadOnlyDictionary<Transition, bool> _conditionalRan =
         new Dictionary<Transition, bool>(ReferenceEqualityComparer.Instance);
+
+    // The fields that interpretation moved to a different value: where the emitted code left such a
+    // field alone, the two disagreed and the emitted code is the one to report.
+    private IReadOnlySet<string> _predictedChanges = new HashSet<string>(StringComparer.Ordinal);
     private readonly List<string> _notes = [];
 
     /// <summary>
@@ -116,7 +120,7 @@ internal sealed class ScenarioExecutor
 
     private ScenarioResult RunCore(Scenario s)
     {
-        _conditionalRan = ScenarioInterpreter.ConditionalAssignmentsThatRan(_sema, s);
+        _conditionalRan = ScenarioInterpreter.ConditionalAssignmentsThatRan(_sema, s, out _predictedChanges);
         EntityDecl? entity = ResolveEntity(s.Target);
         if (entity is null)
         {
@@ -1205,7 +1209,7 @@ internal sealed class ScenarioExecutor
                     break;
 
                 // A conditional transition that did not run is not a transition to report.
-                case Transition t when ConditionalAssignmentSkipped(t, before, after):
+                case Transition t when ConditionalAssignmentSkipped(t, body, before, after):
                     break;
 
                 case Transition t:
@@ -1500,7 +1504,7 @@ internal sealed class ScenarioExecutor
                     steps.Add(new ScenarioStep.Precondition(rule, TransitionText(t), CheckOutcome.Failed));
                     return new ViolationWalk(steps, ViolationSource.StateMachine, mutated, t.Field);
 
-                case Transition t when ConditionalAssignmentSkipped(t, before, after):
+                case Transition t when ConditionalAssignmentSkipped(t, body, before, after):
                     break;
 
                 case Transition t:
@@ -1620,21 +1624,39 @@ internal sealed class ScenarioExecutor
     /// <summary>The rule string the C# emitter gives a <c>requires</c> guard: its message, or the
     /// condition's source text when it has none.</summary>
     /// <summary>
-    /// Whether a conditional assignment left its field alone. The interpreter decides it statement by
-    /// statement, against the state the statements before it left; where it could not (an expression it
-    /// does not model), an unchanged field is taken to mean the assignment did not run.
+    /// Whether a conditional assignment left its field alone. What the emitted code did comes first.
+    /// When this is the only statement of the body that assigns the field: a field that changed means
+    /// the assignment ran, and a field that did not change although the interpreter predicted a
+    /// change means it did not, whatever the interpreter says. Observation cannot tell an assignment
+    /// of the value the field already had from one that was skipped, nor two assignments of one
+    /// field apart, so there the interpreter decides, statement by statement, against the state the
+    /// statements before it left. Where it could not either (an expression it does not model), an
+    /// unchanged field is taken to mean the assignment did not run.
     /// </summary>
     private bool ConditionalAssignmentSkipped(
-        Transition t, IReadOnlyDictionary<string, string> before, IReadOnlyDictionary<string, string> after)
+        Transition t, IReadOnlyList<CommandStmt> body,
+        IReadOnlyDictionary<string, string> before, IReadOnlyDictionary<string, string> after)
     {
         if (t.GetCondition() is null)
         {
             return false;
         }
 
-        return _conditionalRan.TryGetValue(t, out bool ran)
-            ? !ran
-            : before.GetValueOrDefault(t.Field, "∅") == after.GetValueOrDefault(t.Field, "∅");
+        bool changed = before.GetValueOrDefault(t.Field, "∅") != after.GetValueOrDefault(t.Field, "∅");
+        if (body.OfType<Transition>().Count(other => other.Field == t.Field) == 1)
+        {
+            if (changed)
+            {
+                return false;
+            }
+
+            if (_predictedChanges.Contains(t.Field))
+            {
+                return true;
+            }
+        }
+
+        return _conditionalRan.TryGetValue(t, out bool ran) ? !ran : !changed;
     }
 
     /// <summary>

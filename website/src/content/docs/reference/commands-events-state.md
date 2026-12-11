@@ -121,8 +121,15 @@ The body of a command runs in a fixed order:
    governs also injects the legal-transition guard. **`field -> value when condition`** is a *conditional
    assignment*: the field is assigned only when the condition holds and otherwise keeps its value, and
    the legal-transition guard runs only when the assignment does. The condition must be a `Bool` that is
-   always present (`KOI0510`). A factory's `field <- value` cannot be conditional (`KOI0509`): a new
-   aggregate has no earlier value to keep. C# and Python implement the form; every other target refuses
+   always present (`KOI0510`). A factory's `field -> value` cannot be conditional (`KOI0509`): a new
+   aggregate has no earlier value to keep. The `when` must be the last part of the assignment: under a
+   `let` (`field -> let x = … in value when x`) it would belong to the `let`, not to the assignment,
+   so that form is refused too (`KOI0509`); put the `let` inside the value or the condition. A `when`
+   deeper in the value is a rule, "this holds when that does", so what it follows must be a `Bool`
+   that is always present; after anything else it is refused (`KOI0509`), and `if … then … else …`
+   says what was meant. A
+   `requires` on the state stands in for the guard of the first assignment to that field only; a
+   second assignment in the same command is always checked against the state the first one left. C# and Python implement the form; every other target refuses
    a model that uses it (`KOI1703`, which cannot be suppressed) — see the
    [target feature matrix](/Koine/reference/target-feature-matrix/). `field -> if condition then value
    else field` builds everywhere, but its value is not a literal state, so on a `states` field it gets

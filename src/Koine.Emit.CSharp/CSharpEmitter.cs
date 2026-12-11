@@ -1777,6 +1777,10 @@ public sealed partial class CSharpEmitter : IEmitter
             sb.Append('\n');
         }
 
+        // Fields an earlier statement of this body already assigned. A precondition speaks of the
+        // state the command STARTED in, so it restates a transition's guard only for the first
+        // assignment of that field; after one, the guard is the only check there is.
+        var assignedEarlier = new HashSet<string>(StringComparer.Ordinal);
         foreach (Transition tr in transitions)
         {
             // Resolved in the entity's own context (R13.2, #1870): the transition target is a bare
@@ -1795,10 +1799,12 @@ public sealed partial class CSharpEmitter : IEmitter
             StringBuilder body = conditional ? new StringBuilder() : sb;
             if (expectedEnum is not null
                 && BuildStateMachineConditions(entity, tr, expectedEnum, translator, index, cmd.Parameters) is { } conds
-                && !(conds.Count == 1 && requiresConds.Contains(conds[0].Positive)))
+                && !(conds.Count == 1 && requiresConds.Contains(conds[0].Positive) && !assignedEarlier.Contains(tr.Field)))
             {
                 WriteStateMachineGuard(body, entity, conds, tr.Field, ((IdentifierExpr)tr.GetAssigned()).Name);
             }
+
+            assignedEarlier.Add(tr.Field);
 
             var value = translator.TranslateTopLevel(tr.GetAssigned(), CSharpExpressionTranslator.NameMode.Property, expectedEnum);
             body.Append(Indent).Append(Indent).Append(CSharpNaming.ToPascalCase(tr.Field))
