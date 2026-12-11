@@ -350,8 +350,19 @@ internal sealed class PythonExpressionTranslator
                 }
 
                 break;
+            case GuardExpr g when _resolver.Infer(g.Body, EffectiveScope()) is { Name: "Bool", IsOptional: false }:
+                // A guard at the top of an invariant or a `requires` is written by the guard emitter. One
+                // below the top (on one side of `and`, inside a lambda, in a spec body) is a rule that
+                // must hold only when its condition does: `(not cond) or body`, as the C# target and the
+                // scenario interpreter read it.
+                sb.Append("((not (");
+                Write(g.Condition, sb);
+                sb.Append(")) or (");
+                Write(g.Body, sb);
+                sb.Append("))");
+                break;
             case GuardExpr g:
-                // The `when` condition is applied at the invariant/emit level; emit the body only.
+                // A value guard: the `when` condition is applied where the value is used; emit the body only.
                 Write(g.Body, sb);
                 break;
             case LetExpr let:

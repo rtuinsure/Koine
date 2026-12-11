@@ -2056,6 +2056,8 @@ public sealed partial class CSharpEmitter : IEmitter
         }).ToList();
         foreach (Param p in commandParams)
         {
+            // With its type: what follows the guard (a condition, a later assignment, an emit) is
+            // translated by the parameter's type, e.g. a fold over a value object or a numeric call.
             translator.PushLocal(p.Name, p.Type);
         }
 

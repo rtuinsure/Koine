@@ -253,8 +253,20 @@ public sealed class KoineCompiler
         var capability = semantic.Any(d => d.Severity == DiagnosticSeverity.Error)
             ? []
             : TargetCapabilityCheck.Check(compilation.Model, emitter, emitterOptions);
+        // A refusal (an error-level capability diagnostic, KOI1703) is not a notice the build may
+        // silence: the target would write wrong code for the construct. It therefore bypasses the
+        // filter (a severity override or a `koine:disable` comment cannot lower it) and always blocks
+        // the emit below.
+        IReadOnlyList<Diagnostic> refusals = capability.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+        IReadOnlyList<Diagnostic> notices = refusals.Count == 0
+            ? capability
+            : capability.Where(d => d.Severity != DiagnosticSeverity.Error).ToList();
         var diagnostics = Filter(
-            Combine(compilation.SyntaxDiagnostics, Combine(semantic, capability)), filterOptions, files);
+            Combine(compilation.SyntaxDiagnostics, Combine(semantic, notices)), filterOptions, files);
+        if (refusals.Count > 0)
+        {
+            diagnostics = [.. diagnostics, .. refusals];
+        }
 
         // Success is computed from the *filtered* diagnostics (a config-promoted/warnings-as-errors
         // Error now blocks emit; a suppressed/dropped warning no longer does).

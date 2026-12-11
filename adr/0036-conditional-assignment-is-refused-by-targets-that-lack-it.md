@@ -97,7 +97,11 @@ We will:
   for a target that lacks it, with the fix in the message, instead of misbehaving at run time.
 * Good: a target's parity change stays local, as under ADR 0033: one line, one cell, one test.
 * Neutral: `field -> if condition then value else field` keeps working everywhere and remains the
-  spelling for a model that must build for a target still at ❌.
+  spelling for a model that must build for a target still at ❌, except on a field a `states` block
+  governs: that value is not a literal state, so no target checks it against the state machine, and
+  the `KOI1703` message does not suggest it there.
+* Neutral: the refusal is not an ordinary diagnostic. A `koine:disable` comment or a severity override
+  cannot remove or lower `KOI1703`, because without it the target would emit the wrong code.
 * Bad: this is a breaking change for any model that already wrote the form. In stage 1 it stops
   compiling; from stage 2 it compiles for C# with a different (the intended) behaviour. In particular
   `note -> x when x.isPresent` on an optional field used to assign `x` regardless and now leaves the

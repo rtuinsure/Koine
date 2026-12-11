@@ -51,10 +51,15 @@ internal static class TargetCapabilityCheck
         {
             if (unsupported.Contains(EmitConstruct.ConditionalAssignment))
             {
+                // The `if … else field` spelling is not a literal state, so on a field a `states` block
+                // governs it would be written with no legal-transition check: not a rewrite to suggest.
+                string advice = entity.States.Any(s => s.Field == transition.Field)
+                    ? $"'{transition.Field}' is governed by a 'states' block, and an 'if ... then ... else' value is not checked against it, so split the command in two or build a target that implements conditional assignment (see the target feature matrix)."
+                    : $"Write '{transition.Field} -> if <condition> then <value> else {transition.Field}' (see the target feature matrix).";
                 diagnostics.Add(Diagnostic.Error(
                     DiagnosticCodes.ConditionalAssignmentUnsupportedByTarget,
                     $"The '{target}' target does not implement conditional assignment yet, and would assign '{transition.Field}' in '{entity.Name}.{command.Name}' whether or not the condition holds. " +
-                    $"Write '{transition.Field} -> if <condition> then <value> else {transition.Field}' (see the target feature matrix).",
+                    advice,
                     transition.Value.Span) with
                 {
                     Properties = new Dictionary<string, string>(StringComparer.Ordinal)
