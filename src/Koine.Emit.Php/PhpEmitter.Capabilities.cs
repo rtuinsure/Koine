@@ -14,6 +14,7 @@ public sealed partial class PhpEmitter
         EmitConstruct.ApiLayer,            // O04 #2142
         EmitConstruct.RealtimeLayer,       // O05 #2143
         EmitConstruct.ChildEntities,       // T23 (ADR 0035), refused with KOI1702
+        EmitConstruct.ConditionalAssignment, // T24 (ADR 0036), refused with KOI1703
     }.ToFrozenSet();
 
     /// <inheritdoc />

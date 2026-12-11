@@ -14,6 +14,7 @@ public sealed partial class RustEmitter
         EmitConstruct.ApiLayer,            // O04 #2172
         EmitConstruct.RealtimeLayer,       // O05 #2173
         EmitConstruct.ChildEntities,       // T23 (ADR 0035), refused with KOI1702
+        EmitConstruct.ConditionalAssignment, // T24 (ADR 0036), refused with KOI1703
     }.ToFrozenSet();
 
     /// <inheritdoc />

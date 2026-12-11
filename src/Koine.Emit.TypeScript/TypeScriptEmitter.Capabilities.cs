@@ -11,6 +11,7 @@ public sealed partial class TypeScriptEmitter
     private static readonly FrozenSet<EmitConstruct> Unsupported = new[]
     {
         EmitConstruct.ChildEntities,       // T23 (ADR 0035), refused with KOI1702
+        EmitConstruct.ConditionalAssignment, // T24 (ADR 0036), refused with KOI1703
     }.ToFrozenSet();
 
     /// <inheritdoc />

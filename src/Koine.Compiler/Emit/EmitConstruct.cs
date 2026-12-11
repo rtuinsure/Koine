@@ -58,10 +58,17 @@ public enum EmitConstruct
     SourceMaps,
 
     /// <summary>
-    /// Adding, finding and changing an aggregate's child entities [T23]. The one construct a target
-    /// refuses the model over (KOI1702): a command that leaves such a statement out is a wrong command.
+    /// Adding, finding and changing an aggregate's child entities [T23]. A target without
+    /// it refuses the model (KOI1702): a command that leaves such a statement out is a wrong command.
     /// </summary>
     ChildEntities,
+
+    /// <summary>
+    /// A conditional assignment in a command body: <c>field -&gt; value when condition</c>. Like
+    /// <see cref="ChildEntities"/>, a target that lacks it cannot leave it out: it would assign unconditionally.
+    /// So a use of it on such a target is an ERROR (<c>KOI1703</c>), never the <c>KOI1701</c> warning.
+    /// </summary>
+    ConditionalAssignment,
 }
 
 /// <summary>Helpers for <see cref="EmitConstruct"/> declarations.</summary>

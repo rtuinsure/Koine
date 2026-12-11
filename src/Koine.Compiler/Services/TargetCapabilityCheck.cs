@@ -45,6 +45,27 @@ internal static class TargetCapabilityCheck
             }
         }
 
+        // Like child entities, not a construct a target can leave out (ADR 0036): without it the assignment would be
+        // emitted unconditionally, so its use is an error, not the KOI1701 notice.
+        void Refuse(EntityDecl entity, CommandDecl command, Transition transition)
+        {
+            if (unsupported.Contains(EmitConstruct.ConditionalAssignment))
+            {
+                diagnostics.Add(Diagnostic.Error(
+                    DiagnosticCodes.ConditionalAssignmentUnsupportedByTarget,
+                    $"The '{target}' target does not implement conditional assignment yet, and would assign '{transition.Field}' in '{entity.Name}.{command.Name}' whether or not the condition holds. " +
+                    $"Write '{transition.Field} -> if <condition> then <value> else {transition.Field}' (see the target feature matrix).",
+                    transition.Value.Span) with
+                {
+                    Properties = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["construct"] = nameof(EmitConstruct.ConditionalAssignment),
+                        ["target"] = target,
+                    },
+                });
+            }
+        }
+
         foreach (var ctx in model.Contexts)
         {
             if (unsupported.Contains(EmitConstruct.ChildEntities))
@@ -62,7 +83,7 @@ internal static class TargetCapabilityCheck
                 }));
             }
 
-            VisitTypes(ctx.Types, Report);
+            VisitTypes(ctx.Types, Report, Refuse);
 
             foreach (var spec in ctx.Specs)
             {
@@ -134,7 +155,10 @@ internal static class TargetCapabilityCheck
         }
     }
 
-    private static void VisitTypes(IReadOnlyList<TypeDecl> types, Action<EmitConstruct, string, SourceSpan> report)
+    private static void VisitTypes(
+        IReadOnlyList<TypeDecl> types,
+        Action<EmitConstruct, string, SourceSpan> report,
+        Action<EntityDecl, CommandDecl, Transition> refuse)
     {
         foreach (var type in types)
         {
@@ -151,13 +175,21 @@ internal static class TargetCapabilityCheck
                         report(EmitConstruct.Specification, $"specification '{spec.Name}'", spec.Span);
                     }
 
-                    VisitTypes(aggregate.Types, report);
+                    VisitTypes(aggregate.Types, report, refuse);
                     break;
 
                 case EntityDecl entity:
                     foreach (var states in entity.States)
                     {
                         report(EmitConstruct.StateMachine, $"the transition guards of '{entity.Name}.{states.Field}'", states.Span);
+                    }
+
+                    foreach (var command in entity.Commands)
+                    {
+                        foreach (var transition in command.Body.OfType<Transition>().Where(t => t.GetCondition() is not null))
+                        {
+                            refuse(entity, command, transition);
+                        }
                     }
 
                     break;
