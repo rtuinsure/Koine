@@ -54,7 +54,7 @@ internal sealed class UsingCollector
     private static readonly string[] RuntimeMarkers =
     {
         "ValueObject", "IAggregateRoot", "IDomainEvent", "IIntegrationEvent",
-        "DomainInvariantViolationException", "Range<", "Result<"
+        "DomainInvariantViolationException", "Range<", "Result<", "AggregateNotFoundException", "IUseCaseHandlerChoice<"
     };
 
     private readonly List<string> _usings = new();

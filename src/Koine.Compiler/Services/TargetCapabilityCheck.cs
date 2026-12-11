@@ -11,13 +11,28 @@ namespace Koine.Compiler.Services;
 /// declaration's source span (issue #2221, ADR 0033). Option-driven constructs (a <c>--layers</c>
 /// value, the layout, reference-only, source maps) have no source, so they carry
 /// <see cref="SourceSpan.None"/>.
+///
+/// <para>It also reports the opposite case, <see cref="DiagnosticCodes.UnboundUseCaseNeedsHandler"/>:
+/// a use case the target <i>could</i> implement, because it emits bindings, but which the model leaves
+/// unbound while the build asks for the application layer. The generated service then delegates it to
+/// a handler the target does not generate, and nothing else in the build says one has to be written.</para>
 /// </summary>
 internal static class TargetCapabilityCheck
 {
     public static IReadOnlyList<Diagnostic> Check(KoineModel model, IEmitter emitter, EmitterOptions options)
     {
         var unsupported = emitter.UnsupportedConstructs;
-        if (unsupported.Count == 0)
+
+        // An unbound use case needs a hand-written handler only where the application layer is both
+        // asked for and emitted. The warning is kept to targets that emit a binding, so that binding the
+        // use case, which is what it suggests, is something the target can act on.
+        // The api and realtime layers are built on the application layer's handlers, so they bring it in.
+        var unboundThrows = EmitConstructs.RequestedBy(options).Any(c =>
+                c is EmitConstruct.ApplicationLayer or EmitConstruct.ApiLayer or EmitConstruct.RealtimeLayer)
+            && !unsupported.Contains(EmitConstruct.ApplicationLayer)
+            && !unsupported.Contains(EmitConstruct.UseCase)
+            && !unsupported.Contains(EmitConstruct.UseCaseBinding);
+        if (unsupported.Count == 0 && !unboundThrows)
         {
             return [];
         }
@@ -63,6 +78,30 @@ internal static class TargetCapabilityCheck
                 foreach (var useCase in service.UseCases)
                 {
                     Report(EmitConstruct.UseCase, $"use case '{service.Name}.{useCase.Name}'", useCase.Span);
+
+                    if (unboundThrows && useCase.Binding is null)
+                    {
+                        diagnostics.Add(Diagnostic.Warning(
+                            DiagnosticCodes.UnboundUseCaseNeedsHandler,
+                            $"Use case '{service.Name}.{useCase.Name}' is not bound to an aggregate behavior, so the '{target}' application layer delegates it to a handler it does not generate: write that handler and name it where you register the application layer, or bind the use case ('= Aggregate[id].command(...)' or '= Aggregate.factory(...)'). Set diagnostics.{DiagnosticCodes.UnboundUseCaseNeedsHandler} = none once the handler exists.",
+                            useCase.Span) with
+                        {
+                            Properties = new Dictionary<string, string>(StringComparer.Ordinal)
+                            {
+                                ["useCase"] = $"{service.Name}.{useCase.Name}",
+                                ["target"] = target,
+                            },
+                        });
+                    }
+
+                    // A target that leaves the whole use case out has already said so on the line above.
+                    if (useCase.Binding is { } binding && !unsupported.Contains(EmitConstruct.UseCase))
+                    {
+                        Report(
+                            EmitConstruct.UseCaseBinding,
+                            $"the binding of use case '{service.Name}.{useCase.Name}' to '{binding.TargetType}.{binding.BehaviorName}'",
+                            binding.Span);
+                    }
                 }
             }
 

@@ -174,6 +174,82 @@ public sealed partial class CSharpEmitter
             Assemble(emit, RuntimeNamespace, sb.ToString(), usesLinq: false));
     }
 
+    /// <summary>The runtime type a context's use-case handler options are made of.</summary>
+    private const string HandlerChoice = "IUseCaseHandlerChoice";
+
+    /// <summary>
+    /// Emits the two runtime types behind <c>UseCaseHandler.Of&lt;T&gt;()</c>. The choice is covariant in
+    /// its contract, so a choice of a class converts to a choice for any contract that class implements
+    /// and to no other: naming a class that does not implement the contract is a compile error, with no
+    /// reflection and no check left for run time.
+    /// </summary>
+    private IEnumerable<EmittedFile> EmitUseCaseHandlerChoice(EmitContext emit)
+    {
+        var contract = new StringBuilder();
+        contract.Append("/// <summary>The class chosen to implement the use-case handler contract <typeparamref name=\"TContract\"/>. Make one with <c>UseCaseHandler.Of&lt;T&gt;()</c>.</summary>\n");
+        contract.Append("public interface ").Append(HandlerChoice).Append("<out TContract>\n");
+        contract.Append(Indent).Append("where TContract : class\n");
+        contract.Append("{\n");
+        contract.Append(Indent).Append("System.Type Implementation { get; }\n");
+        contract.Append("}\n");
+        yield return new EmittedFile($"{FolderFor(RuntimeNamespace)}/{HandlerChoice}.cs",
+            Assemble(emit, RuntimeNamespace, contract.ToString(), usesLinq: false));
+
+        var factory = new StringBuilder();
+        factory.Append("/// <summary>Names the hand-written class that handles a use case the model does not bind, for the generated registration to register.</summary>\n");
+        factory.Append("public static class UseCaseHandler\n");
+        factory.Append("{\n");
+        factory.Append(Indent).Append("/// <summary>Chooses <typeparamref name=\"TImplementation\"/>. The result is accepted wherever a contract that class implements is asked for.</summary>\n");
+        factory.Append(Indent).Append("public static ").Append(HandlerChoice).Append("<TImplementation> Of<TImplementation>()\n");
+        factory.Append(Indent).Append(Indent).Append("where TImplementation : class\n");
+        factory.Append(Indent).Append(Indent).Append("=> new Choice<TImplementation>();\n\n");
+        factory.Append(Indent).Append("private sealed class Choice<TImplementation> : ").Append(HandlerChoice).Append("<TImplementation>\n");
+        factory.Append(Indent).Append(Indent).Append("where TImplementation : class\n");
+        factory.Append(Indent).Append("{\n");
+        factory.Append(Indent).Append(Indent).Append("public System.Type Implementation => typeof(TImplementation);\n");
+        factory.Append(Indent).Append("}\n");
+        factory.Append("}\n");
+        yield return new EmittedFile($"{FolderFor(RuntimeNamespace)}/UseCaseHandler.cs",
+            Assemble(emit, RuntimeNamespace, factory.ToString(), usesLinq: false));
+    }
+
+    /// <summary>The runtime type a generated handler, or a bound use case, throws for a missing aggregate.</summary>
+    private const string NotFoundException = "AggregateNotFoundException";
+
+    /// <summary>
+    /// Emits the not-found exception once into Koine.Runtime. It derives from
+    /// <c>InvalidOperationException</c>, which the handlers threw before it existed, so a caller that
+    /// catches that type still does; one that wants to tell a miss from any other failure (to answer
+    /// 404, say) catches this type and reads <c>TypeName</c> and <c>Id</c>.
+    /// </summary>
+    private EmittedFile EmitAggregateNotFoundException(EmitContext emit)
+    {
+        var sb = new StringBuilder();
+        sb.Append("/// <summary>Thrown when the aggregate a request addresses by identity does not exist.</summary>\n");
+        sb.Append("public sealed class ").Append(NotFoundException).Append(" : InvalidOperationException\n");
+        sb.Append("{\n");
+        sb.Append(Indent).Append("public string TypeName { get; }\n");
+        sb.Append(Indent).Append("public object Id { get; }\n\n");
+        sb.Append(Indent).Append("public ").Append(NotFoundException).Append("(string type, object id)\n");
+        sb.Append(Indent).Append(Indent)
+          .Append(": base($\"{type} '{id}' was not found.\") { TypeName = type; Id = id; }\n");
+        sb.Append("}\n");
+
+        return new EmittedFile($"{FolderFor(RuntimeNamespace)}/{NotFoundException}.cs",
+            Assemble(emit, RuntimeNamespace, sb.ToString(), usesLinq: false));
+    }
+
+    /// <summary>
+    /// The <c>throw</c> expression for a missing aggregate. <paramref name="identity"/> is a C#
+    /// expression of the root's identity type; its wrapped <c>Value</c> is what the message shows,
+    /// because an identity type has no <c>ToString</c> of its own and would print as its type name.
+    /// </summary>
+    private static string ThrowNotFound(string rootName, string identity)
+    {
+        var simple = identity.All(c => char.IsLetterOrDigit(c) || c is '_' or '.');
+        return $"throw new {NotFoundException}(\"{rootName}\", {(simple ? identity : $"({identity})")}.Value)";
+    }
+
     /// <summary>
     /// Emits the optimistic-concurrency exception (R11.4) once into Koine.Runtime,
     /// mirroring <see cref="EmitRuntimeException"/>. A repository's update/remove

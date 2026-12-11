@@ -122,7 +122,11 @@ public static class GbnfExporter
         ("service-decl", "\"service\" req_ws ident ws \"{\" ws (service-member ws)* \"}\""),
         ("service-member", "operation-decl | usecase-decl"),
         ("operation-decl", "\"operation\" req_ws ident ws \"(\" ws param-list? ws \")\" ws \":\" ws type-ref (ws \"=\" ws expression)?"),
-        ("usecase-decl", "\"usecase\" req_ws ident ws \"(\" ws param-list? ws \")\" (ws \":\" ws type-ref)?"),
+        ("usecase-decl", "\"usecase\" req_ws ident ws \"(\" ws param-list? ws \")\" (ws \":\" ws type-ref)? (ws \"=\" ws usecase-binding)?"),
+        // The behaviour a use case invokes: `Loan[loan].renew()` (a command) or `Loan.open(copy: copy)` (a factory).
+        // Stricter than the parser on purpose: the parentheses are always generated, since a binding
+        // without them is rejected by the validator (KOI1223).
+        ("usecase-binding", "type-name (ws \"[\" ws expression ws \"]\")? \".\" soft-name ws \"(\" ws policy-arg-list? ws \")\""),
         // policy→ident→when→ident→then→policy-reaction: every position is word→word.
         ("policy-decl", "\"policy\" req_ws ident req_ws \"when\" req_ws ident req_ws \"then\" req_ws policy-reaction"),
         ("policy-reaction", "type-name \".\" soft-name (ws \"(\" ws policy-arg-list? ws \")\")?"),

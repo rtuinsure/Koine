@@ -533,6 +533,7 @@ public sealed class KoineModelBuilderVisitor : KoineParserBaseVisitor<object?>
         TypeRef? returnType = ctx.typeRef() is { } tr ? BuildTypeRef(tr) : null;
         return new UseCaseDecl(NameOf(ctx.Identifier()), parameters, returnType)
         {
+            Binding = ctx.usecaseBinding() is { } b ? BuildUseCaseBinding(b) : null,
             Span = SpanOf(ctx),
             NameSpan = SpanOf(ctx.Identifier()),
             Doc = DocFor(ctx),
@@ -603,6 +604,27 @@ public sealed class KoineModelBuilderVisitor : KoineParserBaseVisitor<object?>
             Doc = DocFor(ctx),
             LeadingTrivia = LeadingTriviaFor(ctx),
             TrailingTrivia = TrailingTriviaFor(ctx)
+        };
+    }
+
+    private BehaviorCall BuildUseCaseBinding(KoineParser.UsecaseBindingContext ctx)
+    {
+        // Read every part null-tolerantly, as BuildPolicy does: the live editor routinely hands this a
+        // recovered tree for a binding that is still being typed.
+        var args = new List<PolicyArg>();
+        if (ctx.policyArgList() is { } al)
+        {
+            foreach (KoineParser.PolicyArgContext a in al.policyArg())
+            {
+                args.Add(new PolicyArg(a.softName()?.GetText() ?? string.Empty, BuildExpression(a.expression())) { Span = SpanOf(a) });
+            }
+        }
+
+        Expr? instance = ctx.LBRACK() is not null && ctx.expression() is { } e ? BuildExpression(e) : null;
+        return new BehaviorCall(ctx.typeName()?.GetText() ?? string.Empty, instance, ctx.softName()?.GetText() ?? string.Empty, args)
+        {
+            HasParentheses = ctx.LPAREN() is not null,
+            Span = SpanOf(ctx)
         };
     }
 

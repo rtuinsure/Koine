@@ -355,6 +355,12 @@ public sealed class KoineFormatter
             return false;   // no space just inside '('
         }
 
+        // A use-case binding's instance selector glues on both sides: Loan[loan].renew().
+        if (c is KoineLexer.LBRACK or KoineLexer.RBRACK || p == KoineLexer.LBRACK)
+        {
+            return false;
+        }
+
         if (p == KoineLexer.AT)
         {
             return false;        // @annotation glued to its name

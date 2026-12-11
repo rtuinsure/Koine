@@ -28,15 +28,15 @@ A construct whose cell is ❌ is left out of that target's output. Since [#2221]
 
 | Target | ✅ | 🟡 partial | 🟡 in progress | ❌ | n/a | ✅ share |
 |---|---:|---:|---:|---:|---:|---:|
-| **C#** | 43 | 0 | 2 | 0 | 0 | 96% |
-| **TypeScript** | 45 | 0 | 0 | 0 | 0 | 100% |
-| **Python** | 45 | 0 | 0 | 0 | 0 | 100% |
-| **PHP** | 41 | 0 | 0 | 4 | 0 | 91% |
-| **Rust** | 40 | 0 | 0 | 5 | 0 | 89% |
-| **Java** | 45 | 0 | 0 | 0 | 0 | 100% |
-| **Kotlin** | 43 | 0 | 0 | 2 | 0 | 96% |
+| **C#** | 44 | 0 | 2 | 0 | 0 | 96% |
+| **TypeScript** | 45 | 0 | 0 | 1 | 0 | 98% |
+| **Python** | 45 | 0 | 0 | 1 | 0 | 98% |
+| **PHP** | 41 | 0 | 0 | 5 | 0 | 89% |
+| **Rust** | 40 | 0 | 0 | 6 | 0 | 87% |
+| **Java** | 45 | 0 | 0 | 1 | 0 | 98% |
+| **Kotlin** | 43 | 0 | 0 | 3 | 0 | 93% |
 
-Counts are over the 45 rows below. In short: **C#** is complete (two layers carry open follow-ups). **TypeScript** covers every row. **Python** is complete: batch 3 added the application, API and realtime layers. **Java** covers every row: batch 5 added the framework-free API and realtime layers. **PHP** covers the tactical core, CQRS, the application layer, the layer-first layout, reference-only emit and source maps, and the infrastructure pipeline behaviors, but not the concrete repositories, the outbox, or the API and realtime layers. **Rust** covers the tactical core, including versioned aggregates, state-machine guards, specifications and domain services, plus the shared-kernel module, the layer-first layout, reference-only emit and the application layer; it misses the infrastructure, API and realtime layers. **Kotlin** covers the tactical core and, since [#2065](https://github.com/Atypical-Consulting/Koine/pull/2065), the strategic/CQRS layer, since [#2207](https://github.com/Atypical-Consulting/Koine/issues/2207) the application layer and, since [#2211](https://github.com/Atypical-Consulting/Koine/issues/2211)–[#2213](https://github.com/Atypical-Consulting/Koine/issues/2213), the dependency-free infrastructure layer; its remaining gaps are the API and realtime layers.
+Counts are over the 46 rows below. In short: **C#** is complete (two layers carry open follow-ups). Use-case binding (A10) is emitted by C# only; every other target lacks it, and the rest of this paragraph leaves it aside. **TypeScript** covers every other row. **Python** covers every other row: batch 3 added the application, API and realtime layers. **Java** covers every other row: batch 5 added the framework-free API and realtime layers. **PHP** covers the tactical core, CQRS, the application layer, the layer-first layout, reference-only emit and source maps, and the infrastructure pipeline behaviors, but not the concrete repositories, the outbox, or the API and realtime layers. **Rust** covers the tactical core, including versioned aggregates, state-machine guards, specifications and domain services, plus the shared-kernel module, the layer-first layout, reference-only emit and the application layer; it misses the infrastructure, API and realtime layers. **Kotlin** covers the tactical core and, since [#2065](https://github.com/Atypical-Consulting/Koine/pull/2065), the strategic/CQRS layer, since [#2207](https://github.com/Atypical-Consulting/Koine/issues/2207) the application layer and, since [#2211](https://github.com/Atypical-Consulting/Koine/issues/2211)–[#2213](https://github.com/Atypical-Consulting/Koine/issues/2213), the dependency-free infrastructure layer; its remaining gaps are the API and realtime layers.
 
 ## Tactical
 
@@ -78,6 +78,7 @@ Counts are over the 45 rows below. In short: **C#** is complete (two layers carr
 | [A07](#ev-a07) | Publish clause (`IntegrationEvents`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [A08](#ev-a08) | Subscribers (`IHandle<Event>`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [A09](#ev-a09) | Concrete application layer (`--layers application`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [A10](#ev-a10) | Use-case binding (`usecase … = Target[id].command(…)`) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
 ## Strategic
 
@@ -483,6 +484,18 @@ C# file names are relative to `src/Koine.Emit.CSharp/`; test names are relative 
 - **Rust** ✅: `RustEmitter.Application.cs` EmitApplication: per command/factory a request struct, a `Validator` (the parameter-only `requires` rules) and a handler implementing the `Handler` trait's native `async fn handle` (load or create, invoke, save, commit, then dispatch the drained domain events through the `DomainEventDispatcher` seam, all `Result<_, DomainError>`), concrete query handlers, use-case trait implementations and a `<Context>Application` struct lending its unit of work and dispatcher to each handler, in `crate::application::<context>`; `RustParityBatch6Tests.Handlers_commit_then_dispatch_project_and_reject_at_runtime` (cargo test).
 - **Java** ✅: `JavaEmitter.Application.cs` EmitApplication: per-command/factory request record + `koine.runtime.Validator` + handler (load or create, invoke, save, relay integration events, commit, then dispatch through the runtime `DomainEventDispatcher` seam), concrete query handlers, service implementations and a `<Context>Application.create` wiring record in the `<context>.application` package; `JavaParityBatch4Tests.Command_dispatched_through_the_application_handler_mutates_state_and_raises_events`.
 - **Kotlin** ✅: an `application` package per context (`KotlinEmitter.Application.cs`) of request data classes, parameter-only validator objects and command/factory handlers whose `suspend fun handle` loads or creates the aggregate, runs it, relays integration events to the unit of work, commits, then dispatches domain events through a per-context `DomainEventDispatcher`; concrete `<Q>Handler` implementations, `<Service>Application` stubs and a `<Context>Handlers` wiring class; `KotlinApplicationConformanceTests.Emitted_kotlin_application_handlers_commit_then_dispatch_and_guard_their_requests`.
+
+<a id="ev-a10"></a>
+
+**A10 · Use-case binding (`usecase … = Target[id].command(…)`)**
+
+- **C#**: `CSharpEmitter.Application.cs :: EmitApplicationServiceImpl, ResolveBinding, BoundUseCaseStatement`: with `--layers application` a bound use case delegates to the generated command or factory handler (or to `IMediator` in MediatR mode); proven by `UseCaseBindingTests`, which compiles the output in each handler mode and runs it end to end.
+- **TypeScript** ❌: the binding is validated but not emitted; the use case keeps its unbound form (an interface member, and with `--layers application` a rejecting stub).
+- **Python** ❌: as TypeScript; the use case stays an unbound seam.
+- **PHP** ❌: as TypeScript; the use case stays an unbound seam.
+- **Rust** ❌: as TypeScript; the use case stays an unbound seam.
+- **Java** ❌: as TypeScript; the use case stays an unbound seam.
+- **Kotlin** ❌: as TypeScript; the use case stays an unbound seam.
 
 <a id="ev-s01"></a>
 

@@ -396,6 +396,21 @@ public sealed partial class CSharpEmitter : IEmitter
             }
         }
 
+        //    The not-found exception is part of that layer's runtime. It is emitted exactly when a
+        //    handler or a bound use case throws it, so output that never does is unchanged.
+        if (_options.EmitApplication
+            && files.Any(f => f.Contents.Contains(NotFoundException, StringComparison.Ordinal)))
+        {
+            files.Add(EmitAggregateNotFoundException(emit));
+        }
+
+        //    Likewise the types a context's use-case handler options are made of.
+        if (_options.EmitApplication
+            && files.Any(f => f.Contents.Contains(HandlerChoice + "<", StringComparison.Ordinal)))
+        {
+            files.AddRange(EmitUseCaseHandlerChoice(emit));
+        }
+
         // 8. The opt-in EF Core Infrastructure layer (issue #128): a runnable realization of the
         //    contracts emitted above (DbContext, entity configurations, repositories, unit of work,
         //    transactional outbox + dispatcher, DI registration). Off by default, so the steps above

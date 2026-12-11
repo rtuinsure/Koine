@@ -10,6 +10,7 @@ public sealed partial class PhpEmitter
 {
     private static readonly FrozenSet<EmitConstruct> Unsupported = new[]
     {
+        EmitConstruct.UseCaseBinding,      // A10 (no issue yet)
         EmitConstruct.InfrastructureLayer, // O01, O02 #2139 #2140 (O03 #2141 ships behaviors + composition root)
         EmitConstruct.ApiLayer,            // O04 #2142
         EmitConstruct.RealtimeLayer,       // O05 #2143

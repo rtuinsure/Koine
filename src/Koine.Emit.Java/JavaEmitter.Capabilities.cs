@@ -8,7 +8,10 @@ namespace Koine.Compiler;
 // TargetCapabilityDeclarationTests keeps the two in step.
 public sealed partial class JavaEmitter
 {
-    private static readonly FrozenSet<EmitConstruct> Unsupported = FrozenSet<EmitConstruct>.Empty;
+    private static readonly FrozenSet<EmitConstruct> Unsupported = new[]
+    {
+        EmitConstruct.UseCaseBinding,      // A10 (no issue yet)
+    }.ToFrozenSet();
 
     /// <inheritdoc />
     public IReadOnlySet<EmitConstruct> UnsupportedConstructs => Unsupported;
