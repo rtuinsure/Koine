@@ -45,6 +45,7 @@ public sealed class SyntaxErrorListener : IAntlrErrorListener<IToken>, IAntlrErr
         KoineLexer.USECASE, KoineLexer.READMODEL, KoineLexer.FROM, KoineLexer.QUERY,
         KoineLexer.IMPORT, KoineLexer.MODULE, KoineLexer.ACL, KoineLexer.INTEGRATION,
         KoineLexer.PUBLISH, KoineLexer.PUBLISHES, KoineLexer.SUBSCRIBES, KoineLexer.VERSION,
+        KoineLexer.ROUNDING,
         KoineLexer.WHEN, KoineLexer.IF, KoineLexer.THEN, KoineLexer.ELSE,
     };
 

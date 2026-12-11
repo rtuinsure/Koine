@@ -50,6 +50,15 @@ contextMember
     | queryDecl
     | publishDecl
     | subscribeDecl
+    | roundingDecl
+    ;
+
+roundingDecl
+    : 'rounding' Identifier '{' ( roundingSetting ( ','? roundingSetting )* ','? )? '}'
+    ;
+
+roundingSetting
+    : softName ':' roundingValue        // 'places' and 'mode'; see Expressions, rounding
     ;
 
 moduleDecl
@@ -303,7 +312,7 @@ Soft keywords include `context`, `value`, `quantity`, `entity`, `aggregate`, `en
 `by`, `root`, `command`, `create`, `spec`, `on`, `service`, `operation`, `usecase`, `policy`,
 `as`, `natural`, `sequence`, `guid`, `versioned`, `repository`, `operations`, `find`, `readmodel`,
 `from`, `query`, `import`, `module`, `when`, `then`, `publishes`, `subscribes`, `integration`, `acl`,
-`version`, `since`, `deprecated`, and more.
+`version`, `since`, `deprecated`, `rounding`, and more.
 
 The exceptions:
 

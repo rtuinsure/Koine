@@ -40,12 +40,67 @@ public enum TypeKind
 /// </summary>
 public sealed class ModelIndex
 {
+    private readonly Dictionary<string, RoundingDecl> _roundingPoints = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The rounding point named <paramref name="name"/>. Points are looked up by name across the whole
+    /// model, like specs, so a name is declared once (the validator reports a second declaration);
+    /// the first one wins here.
+    /// </summary>
+    internal bool TryGetRoundingPoint(string name, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out RoundingDecl? point) =>
+        _roundingPoints.TryGetValue(name, out point);
+
+    /// <summary>Records that <paramref name="call"/> resolved to a call of a domain-service operation.</summary>
+    internal void NoteOperationCall(CallExpr call, OperationCall.Resolved resolved)
+    {
+        lock (_operationCalls)
+        {
+            _operationCalls[call] = resolved;
+        }
+    }
+
+    /// <summary>
+    /// The service operation the checker resolved exactly this call to. An emitter asks this before it
+    /// resolves the call itself, so it cannot disagree with what was validated.
+    /// </summary>
+    internal bool TryGetOperationCall(CallExpr call, out OperationCall.Resolved resolved)
+    {
+        lock (_operationCalls)
+        {
+            return _operationCalls.TryGetValue(call, out resolved);
+        }
+    }
+
+    /// <summary>Every call of a domain-service operation the checker resolved, in source order.</summary>
+    internal IReadOnlyList<CallExpr> OperationCalls
+    {
+        get
+        {
+            lock (_operationCalls)
+            {
+                return _operationCalls.Keys.OrderBy(e => e.Span.File, StringComparer.Ordinal).ThenBy(e => e.Span.Offset).ToList();
+            }
+        }
+    }
+
     /// <summary>Records that <paramref name="node"/> resolved to a built-in numeric operation.</summary>
     internal void NoteNumericOperation(Expr node)
     {
         lock (_numericOperations)
         {
             _numericOperations.Add(node);
+        }
+    }
+
+    /// <summary>
+    /// True when the checker resolved exactly this node to a built-in numeric operation. An emitter asks
+    /// this before it re-infers the receiver's type, so it cannot disagree with what was validated.
+    /// </summary>
+    internal bool IsNumericOperation(Expr node)
+    {
+        lock (_numericOperations)
+        {
+            return _numericOperations.Contains(node);
         }
     }
 
@@ -76,6 +131,7 @@ public sealed class ModelIndex
     // the checker has in scope; it records the answer here so a later pass (the target capability
     // check) need not re-derive it. Guarded by its own lock: validation may run on several threads.
     private readonly HashSet<Expr> _numericOperations = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<CallExpr, OperationCall.Resolved> _operationCalls = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<string> _idTypeNames = new(StringComparer.Ordinal);
 
     // Per-context resolution (R13.2/R13.3). _declaringContexts: a simple type name -> the
@@ -407,6 +463,15 @@ public sealed class ModelIndex
                         IndexSpec(spec);
                     }
                 }
+            }
+        }
+
+        // 3b'. Named rounding points, by name; the first declaration of a name wins.
+        foreach (ContextNode ctx in model.Contexts)
+        {
+            foreach (RoundingDecl point in ctx.RoundingPoints)
+            {
+                _roundingPoints.TryAdd(point.Name, point);
             }
         }
 

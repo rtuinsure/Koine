@@ -16,6 +16,7 @@ public sealed partial class PhpEmitter
         EmitConstruct.RealtimeLayer,       // O05 #2143
         EmitConstruct.ConditionalAssignment, // T23
         EmitConstruct.NumericOperation,    // T24
+        EmitConstruct.OperationCall, // T25
     }.ToFrozenSet();
 
     /// <inheritdoc />

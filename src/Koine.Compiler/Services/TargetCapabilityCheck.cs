@@ -206,6 +206,29 @@ internal static class TargetCapabilityCheck
             }
         }
 
+        // Calls of a domain-service operation from an expression, refused for the same reason.
+        if (unsupported.Contains(EmitConstruct.OperationCall))
+        {
+            foreach (var call in index.OperationCalls)
+            {
+                var operation = index.TryGetOperationCall(call, out var called)
+                    ? $"{called.Service.Name}.{called.Operation.Name}"
+                    : call.Method;
+                diagnostics.Add(Diagnostic.Error(
+                    DiagnosticCodes.OperationCallUnsupportedByTarget,
+                    $"The '{target}' target does not implement a call of the operation '{operation}' from an expression yet, and an expression cannot be left out of the generated code (see the target feature matrix).",
+                    call.Span) with
+                {
+                    Properties = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["construct"] = nameof(EmitConstruct.OperationCall),
+                        ["target"] = target,
+                        ["operation"] = operation,
+                    },
+                });
+            }
+        }
+
         foreach (var requested in EmitConstructs.RequestedBy(options).Distinct())
         {
             Report(requested, OptionLabel(requested), SourceSpan.None);

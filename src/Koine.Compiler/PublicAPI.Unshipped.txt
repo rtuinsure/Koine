@@ -2235,3 +2235,75 @@ const Koine.Compiler.Diagnostics.DiagnosticCodes.UseCaseResultMismatch = "KOI122
 const Koine.Compiler.Diagnostics.DiagnosticCodes.UseCaseRepositoryOperation = "KOI1222" -> string!
 const Koine.Compiler.Diagnostics.DiagnosticCodes.UseCaseBindingParentheses = "KOI1223" -> string!
 const Koine.Compiler.Diagnostics.DiagnosticCodes.UnboundUseCaseNeedsHandler = "KOI1702" -> string!
+Koine.Compiler.Ast.ContextNode.RoundingPoints.get -> System.Collections.Generic.IReadOnlyList<Koine.Compiler.Ast.RoundingDecl!>!
+Koine.Compiler.Ast.ContextNode.RoundingPoints.init -> void
+Koine.Compiler.Ast.RoundingDecl
+Koine.Compiler.Ast.RoundingDecl.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<Koine.Compiler.Ast.RoundingSetting!>! Settings) -> void
+Koine.Compiler.Ast.RoundingDecl.Equals(Koine.Compiler.Ast.RoundingDecl? other) -> bool
+Koine.Compiler.Ast.RoundingDecl.Mode.get -> Koine.Compiler.Ast.RoundingMode?
+Koine.Compiler.Ast.RoundingDecl.Name.get -> string!
+Koine.Compiler.Ast.RoundingDecl.Name.init -> void
+Koine.Compiler.Ast.RoundingDecl.Places.get -> int?
+Koine.Compiler.Ast.RoundingDecl.RoundingDecl(string! Name, System.Collections.Generic.IReadOnlyList<Koine.Compiler.Ast.RoundingSetting!>! Settings) -> void
+Koine.Compiler.Ast.RoundingDecl.Settings.get -> System.Collections.Generic.IReadOnlyList<Koine.Compiler.Ast.RoundingSetting!>!
+Koine.Compiler.Ast.RoundingDecl.Settings.init -> void
+Koine.Compiler.Ast.RoundingMode
+Koine.Compiler.Ast.RoundingMode.HalfAwayFromZero = 1 -> Koine.Compiler.Ast.RoundingMode
+Koine.Compiler.Ast.RoundingMode.HalfEven = 0 -> Koine.Compiler.Ast.RoundingMode
+Koine.Compiler.Ast.RoundingSetting
+Koine.Compiler.Ast.RoundingSetting.Deconstruct(out string! Name, out string! Value) -> void
+Koine.Compiler.Ast.RoundingSetting.Equals(Koine.Compiler.Ast.RoundingSetting? other) -> bool
+Koine.Compiler.Ast.RoundingSetting.Name.get -> string!
+Koine.Compiler.Ast.RoundingSetting.Name.init -> void
+Koine.Compiler.Ast.RoundingSetting.RoundingSetting(string! Name, string! Value) -> void
+Koine.Compiler.Ast.RoundingSetting.Value.get -> string!
+Koine.Compiler.Ast.RoundingSetting.Value.init -> void
+Koine.Compiler.Diagnostics.DiagnosticCategory.Targets = 21 -> Koine.Compiler.Diagnostics.DiagnosticCategory
+Koine.Compiler.Emit.EmitConstruct
+Koine.Compiler.Emit.EmitConstructs
+Koine.Compiler.Emit.IEmitter.UnsupportedConstructs.get -> System.Collections.Generic.IReadOnlySet<Koine.Compiler.Emit.EmitConstruct>!
+Koine.Compiler.Services.KoineCompiler.Compile(Koine.Compiler.Services.KoineCompilation! compilation, Koine.Compiler.Emit.IEmitter! emitter, Koine.Compiler.Diagnostics.DiagnosticFilterOptions! filterOptions, Koine.Compiler.Emit.EmitterOptions! emitterOptions) -> Koine.Compiler.Services.CompileResult!
+Koine.Compiler.Services.KoineCompiler.Compile(System.Collections.Generic.IReadOnlyList<Koine.Compiler.Services.SourceFile>! files, Koine.Compiler.Emit.IEmitter! emitter, Koine.Compiler.Diagnostics.DiagnosticFilterOptions! filterOptions, Koine.Compiler.Emit.EmitterOptions! emitterOptions) -> Koine.Compiler.Services.CompileResult!
+const Koine.Compiler.Ast.RoundingDecl.MaxPlaces = 28 -> int
+const Koine.Compiler.Diagnostics.DiagnosticCodes.ConstructUnsupportedByTarget = "KOI1701" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.InvalidRoundingPoint = "KOI0225" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.InvalidOperationCall = "KOI0226" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.OperationCallCycle = "KOI0227" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.OperationCallUnsupportedByTarget = "KOI1705" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.UnknownRoundingPoint = "KOI0224" -> string!
+override Koine.Compiler.Ast.RoundingDecl.<Clone>$() -> Koine.Compiler.Ast.RoundingDecl!
+override Koine.Compiler.Ast.RoundingDecl.Equals(object? obj) -> bool
+override Koine.Compiler.Ast.RoundingDecl.GetHashCode() -> int
+override Koine.Compiler.Ast.RoundingDecl.ToString() -> string!
+override Koine.Compiler.Ast.RoundingSetting.<Clone>$() -> Koine.Compiler.Ast.RoundingSetting!
+override Koine.Compiler.Ast.RoundingSetting.Equals(object? obj) -> bool
+override Koine.Compiler.Ast.RoundingSetting.GetHashCode() -> int
+override Koine.Compiler.Ast.RoundingSetting.ToString() -> string!
+override sealed Koine.Compiler.Ast.RoundingDecl.Equals(Koine.Compiler.Ast.KoineNode? other) -> bool
+override sealed Koine.Compiler.Ast.RoundingSetting.Equals(Koine.Compiler.Ast.KoineNode? other) -> bool
+static Koine.Compiler.Ast.RoundingDecl.ParseMode(string! text) -> Koine.Compiler.Ast.RoundingMode?
+static Koine.Compiler.Ast.RoundingDecl.operator !=(Koine.Compiler.Ast.RoundingDecl? left, Koine.Compiler.Ast.RoundingDecl? right) -> bool
+static Koine.Compiler.Ast.RoundingDecl.operator ==(Koine.Compiler.Ast.RoundingDecl? left, Koine.Compiler.Ast.RoundingDecl? right) -> bool
+static Koine.Compiler.Ast.RoundingSetting.operator !=(Koine.Compiler.Ast.RoundingSetting? left, Koine.Compiler.Ast.RoundingSetting? right) -> bool
+static Koine.Compiler.Ast.RoundingSetting.operator ==(Koine.Compiler.Ast.RoundingSetting? left, Koine.Compiler.Ast.RoundingSetting? right) -> bool
+static Koine.Compiler.Emit.EmitConstructs.RequestedBy(Koine.Compiler.Emit.EmitterOptions! options) -> System.Collections.Generic.IEnumerable<Koine.Compiler.Emit.EmitConstruct>!
+static readonly Koine.Compiler.Emit.EmitConstructs.None -> System.Collections.Generic.IReadOnlySet<Koine.Compiler.Emit.EmitConstruct>!
+Koine.Compiler.Emit.EmitConstruct.VersionedAggregate = 0 -> Koine.Compiler.Emit.EmitConstruct
+Koine.Compiler.Emit.EmitConstruct.StateMachine = 1 -> Koine.Compiler.Emit.EmitConstruct
+Koine.Compiler.Emit.EmitConstruct.Specification = 2 -> Koine.Compiler.Emit.EmitConstruct
+Koine.Compiler.Emit.EmitConstruct.DomainService = 3 -> Koine.Compiler.Emit.EmitConstruct
+Koine.Compiler.Emit.EmitConstruct.UseCase = 4 -> Koine.Compiler.Emit.EmitConstruct
+Koine.Compiler.Emit.EmitConstruct.UseCaseBinding = 5 -> Koine.Compiler.Emit.EmitConstruct
+Koine.Compiler.Emit.EmitConstruct.Policy = 6 -> Koine.Compiler.Emit.EmitConstruct
+Koine.Compiler.Emit.EmitConstruct.Subscriber = 7 -> Koine.Compiler.Emit.EmitConstruct
+Koine.Compiler.Emit.EmitConstruct.AclTranslator = 8 -> Koine.Compiler.Emit.EmitConstruct
+Koine.Compiler.Emit.EmitConstruct.ApplicationLayer = 9 -> Koine.Compiler.Emit.EmitConstruct
+Koine.Compiler.Emit.EmitConstruct.InfrastructureLayer = 10 -> Koine.Compiler.Emit.EmitConstruct
+Koine.Compiler.Emit.EmitConstruct.ApiLayer = 11 -> Koine.Compiler.Emit.EmitConstruct
+Koine.Compiler.Emit.EmitConstruct.RealtimeLayer = 12 -> Koine.Compiler.Emit.EmitConstruct
+Koine.Compiler.Emit.EmitConstruct.LayerFirstLayout = 13 -> Koine.Compiler.Emit.EmitConstruct
+Koine.Compiler.Emit.EmitConstruct.ReferenceOnly = 14 -> Koine.Compiler.Emit.EmitConstruct
+Koine.Compiler.Emit.EmitConstruct.SourceMaps = 15 -> Koine.Compiler.Emit.EmitConstruct
+Koine.Compiler.Emit.EmitConstruct.ConditionalAssignment = 16 -> Koine.Compiler.Emit.EmitConstruct
+Koine.Compiler.Emit.EmitConstruct.NumericOperation = 17 -> Koine.Compiler.Emit.EmitConstruct
+Koine.Compiler.Emit.EmitConstruct.OperationCall = 18 -> Koine.Compiler.Emit.EmitConstruct

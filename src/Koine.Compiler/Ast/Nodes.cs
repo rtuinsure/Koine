@@ -203,6 +203,57 @@ public sealed record ContextNode(
     /// enumerates it automatically. Target-agnostic: pure source artifacts, no target concept.
     /// </summary>
     public IReadOnlyList<ErrorNode> Errors { get; init; } = [];
+
+    /// <summary>
+    /// The context's named rounding points. Init-only, like <see cref="Errors"/>, so the positional
+    /// constructor and its call sites are unchanged.
+    /// </summary>
+    public IReadOnlyList<RoundingDecl> RoundingPoints { get; init; } = [];
+}
+
+/// <summary>How a rounding resolves a value that lies exactly half-way between two results.</summary>
+public enum RoundingMode
+{
+    /// <summary>To the nearest even digit (banker's rounding): 0.125 to two places is 0.12.</summary>
+    HalfEven,
+
+    /// <summary>Away from zero: 0.125 to two places is 0.13, and -0.125 is -0.13.</summary>
+    HalfAwayFromZero,
+}
+
+/// <summary>One <c>name: value</c> setting of a rounding point, as written.</summary>
+public sealed record RoundingSetting(string Name, string Value) : KoineNode;
+
+/// <summary>
+/// A named rounding point: <c>rounding Gross { places: 2  mode: halfEven }</c>. A <c>x.round(Gross)</c>
+/// rounds to the point's <see cref="Places"/> in its <see cref="Mode"/>. Both are stated, never
+/// defaulted; the settings are kept as written so the validator can report a missing, repeated or
+/// unknown one.
+/// </summary>
+public sealed record RoundingDecl(string Name, IReadOnlyList<RoundingSetting> Settings) : KoineNode
+{
+    /// <summary>The most decimal places a rounding may ask for.</summary>
+    public const int MaxPlaces = 28;
+
+    /// <summary>The <c>places</c> setting, or <c>null</c> when it is missing or not a whole number from 0 to <see cref="MaxPlaces"/>.</summary>
+    public int? Places =>
+        Settings.FirstOrDefault(s => s.Name == "places") is { } setting
+        && int.TryParse(setting.Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var places)
+        && places <= MaxPlaces
+            ? places
+            : null;
+
+    /// <summary>The <c>mode</c> setting, or <c>null</c> when it is missing or not a known mode.</summary>
+    public RoundingMode? Mode =>
+        Settings.FirstOrDefault(s => s.Name == "mode") is { } setting ? ParseMode(setting.Value) : null;
+
+    /// <summary>The mode a model spells <paramref name="text"/>: <c>halfEven</c> or <c>halfAwayFromZero</c>.</summary>
+    public static RoundingMode? ParseMode(string text) => text switch
+    {
+        "halfEven" => RoundingMode.HalfEven,
+        "halfAwayFromZero" => RoundingMode.HalfAwayFromZero,
+        _ => null,
+    };
 }
 
 /// <summary>A context's declaration that it publishes an integration event (R14.3).</summary>

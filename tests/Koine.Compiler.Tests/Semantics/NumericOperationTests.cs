@@ -421,9 +421,4 @@ public class NumericOperationTests
     [Fact]
     public Task The_emitted_quote_matches_its_snapshot() => Snapshot.Match(Emitted(), "Snapshots");
 
-    [Fact]
-    public void Rounding_is_not_part_of_this_change()
-    {
-        Single("x: Decimal = net.round(2)").Code.ShouldBe(DiagnosticCodes.UnknownOperation);
-    }
 }

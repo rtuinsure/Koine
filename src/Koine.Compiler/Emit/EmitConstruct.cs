@@ -74,6 +74,13 @@ public enum EmitConstruct
     /// never the <c>KOI1701</c> notice.
     /// </summary>
     NumericOperation,
+
+    /// <summary>
+    /// A call of a domain-service operation from an expression (<c>Rates.commission(gross, rate)</c>).
+    /// Like <see cref="NumericOperation"/> it is part of an expression, so a use on a target that lacks
+    /// it is an ERROR (<c>KOI1705</c>), never the <c>KOI1701</c> notice.
+    /// </summary>
+    OperationCall,
 }
 
 /// <summary>Helpers for <see cref="EmitConstruct"/> declarations.</summary>

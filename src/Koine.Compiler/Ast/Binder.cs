@@ -170,6 +170,19 @@ internal sealed class Binder : KoineSyntaxVisitor
         base.VisitTypeRef(node); // descend into Element/Value type arguments
     }
 
+    public override void VisitCallExpr(CallExpr node)
+    {
+        if (RoundingCall.IsWrittenAsRounding(node))
+        {
+            // `x.round(Gross)`: bind the receiver only. The argument names a rounding point or a mode;
+            // binding it as an identifier would tie it to a member or parameter of the same name.
+            Visit(node.Target);
+            return;
+        }
+
+        base.VisitCallExpr(node);
+    }
+
     public override void VisitMemberAccessExpr(MemberAccessExpr node)
     {
         base.VisitMemberAccessExpr(node); // bind the receiver (and descend) first

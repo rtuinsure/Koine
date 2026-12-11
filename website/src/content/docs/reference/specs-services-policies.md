@@ -178,6 +178,52 @@ Value-object arithmetic in an operation body — like `amount * rate` above — 
 (here `Money`) to emit its scalar `*` operator. The model stays declarative; the operators follow.
 :::
 
+#### Calling an operation from an expression
+
+An operation with a body is a formula the rest of the context can use. Any expression of the same
+context (a derived member, an invariant, a `requires`, a command assignment or another operation)
+calls it as `Service.operation(arguments)`:
+
+```koine
+service Rates {
+  operation gross(target: Decimal): Decimal = target.round(Gross)
+  operation ipt(gross: Decimal, rate: Decimal): Decimal = (gross * rate).round(Ipt)
+}
+
+value PremiumRow {
+  targetGross: Decimal
+  iptRate: Decimal
+  gross: Decimal = Rates.gross(targetGross)
+  ipt: Decimal = Rates.ipt(gross, iptRate)
+  premium: Decimal = gross + ipt
+}
+```
+
+- The name before the dot is a service of the same context. A member, parameter or `let` name
+  spelled the same way wins over the service.
+- Every operation of the called service must have a body. A service with a bodyless operation is
+  implemented by hand, so the model cannot call any of it (`KOI0226`); keep formulas in a service of
+  their own.
+- The arguments are positional. Their count must match, and each must be assignable to its
+  parameter (`KOI0226`); an optional value for a required parameter must be narrowed with
+  `isPresent` or given a fallback with `??` first (`KOI0402`).
+- An operation may call other operations, but not itself, directly or through them (`KOI0227`).
+  The check follows calls between operations; recursion through a derived member or a spec of a
+  value the operation is given is not reported.
+- An operation named `round` cannot be called, because `x.round(...)` is the rounding (`KOI0226`).
+- A field with a state machine cannot be assigned an operation's result (`KOI0226`); name the state.
+- A stored default (`fee: Decimal = Rates.fee(2)`) cannot call an operation, because a default is a
+  constant (`KOI0226`). A derived member, which reads its siblings, can.
+
+In C# the call is `new Rates().Gross(TargetGross)`: the generated class is stateless and concrete.
+Outside the service's own context (a shared-kernel type, another context's request validator) the
+class is named in full, `new global::Pricing.Rates()`.
+
+A call guarded by `when` is absent when its condition is false, so its member must be optional:
+`half: Decimal? = Rates.gross(qty) when qty.isPresent`. The call is not made when `qty` is absent.
+Calls are implemented for the C# target. The other targets refuse a model that makes one with the
+error `KOI1705`; see the [target feature matrix](/Koine/reference/target-feature-matrix/) (row T25).
+
 ### 13.3.3 Policy semantics
 
 A policy expresses a cross-aggregate reaction in the ubiquitous language: *when this event happens,

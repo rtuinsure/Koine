@@ -12,6 +12,7 @@ public sealed partial class PythonEmitter
     {
         EmitConstruct.NumericOperation, // T24
         EmitConstruct.UseCaseBinding,      // A10 (no issue yet)
+        EmitConstruct.OperationCall, // T25
     }.ToFrozenSet();
 
     /// <inheritdoc />

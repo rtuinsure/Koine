@@ -593,7 +593,7 @@ public sealed partial class CSharpEmitter
         var reqTranslator = new CSharpExpressionTranslator(index, paramMembers, enumMemberToType, memberReceiver: "x", context: context, options: _options);
         foreach (RequiresClause req in body.OfType<RequiresClause>())
         {
-            if (!ReferencesOnly(req.Condition, paramNames) || !TryTranslate(reqTranslator, req.Condition, out var predicate))
+            if (!ReferencesOnly(req.Condition, paramNames, index, context) || !TryTranslate(reqTranslator, req.Condition, out var predicate))
             {
                 continue;
             }
@@ -660,9 +660,21 @@ public sealed partial class CSharpEmitter
     /// (and there is at least one). Reuses the shared target-agnostic free-identifier walker so the
     /// scoping rules (lambda/let bindings) and node coverage stay in step with the grammar.
     /// </summary>
-    private static bool ReferencesOnly(Expr expr, ISet<string> allowed)
+    private static bool ReferencesOnly(Expr expr, ISet<string> allowed, ModelIndex index, string context)
     {
         var free = MemberAnalysis.ReferencedIdentifiers(expr).ToHashSet(StringComparer.Ordinal);
+
+        // The receiver of an operation call (`Rates.ok(p)`) names a service, not a value: it is no
+        // reference to the aggregate's state, so it does not keep the rule out of the validator.
+        foreach (CallExpr call in OperationCall.CallsIn(expr, index))
+        {
+            if (call.Target is IdentifierExpr receiver && !allowed.Contains(receiver.Name)
+                && (index.TryGetOperationCall(call, out _) || OperationCall.Resolve(call, index, context) is not null))
+            {
+                free.Remove(receiver.Name);
+            }
+        }
+
         return free.Count > 0 && free.All(allowed.Contains);
     }
 

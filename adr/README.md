@@ -47,6 +47,8 @@ the codebase survives long after the conversation or PR that produced it.
 | [0035](0035-conditional-assignment-is-refused-by-targets-that-lack-it.md) | A `when` on a command assignment is a conditional assignment, staged target by target behind a refusal | Proposed |
 | [0036](0036-one-unit-of-work-per-scope.md) | A generated unit of work serves one command, and the generated code keeps to that itself | Proposed |
 | [0037](0037-numeric-operations-and-percent-literals.md) | Numeric operations on a single value are member operations, and a percent literal is a Decimal | Proposed |
+| [0038](0038-rounding-is-stated-in-the-model.md) | A rounding states its places and its mode in the model | Proposed |
+| [0039](0039-an-expression-may-call-a-service-operation.md) | An expression may call a domain-service operation that has a body | Proposed |
 
 ## When to write one
 

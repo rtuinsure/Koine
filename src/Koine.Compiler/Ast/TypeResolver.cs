@@ -271,7 +271,17 @@ public sealed class TypeResolver
 
         protected override KoineType VisitMatch(MatchExpr n) => Bool;
 
-        protected override KoineType VisitGuard(GuardExpr n) => Visit(n.Body);
+        protected override KoineType VisitGuard(GuardExpr n)
+        {
+            // A guarded value is absent when its condition is false. Arithmetic over the optional it
+            // guards is typed optional already; an operation that yields a present value is not, so the
+            // value guarded around one is made optional here. A Bool is the rule form and stays a Bool.
+            KoineType body = Visit(n.Body);
+            return body is not ErrorType && !IsBoolType(body)
+                   && GuardedValue.TakesAnOperandPresent(n.Body, Index, _owner.Context)
+                ? body.WithOptional(true)
+                : body;
+        }
 
         /// <summary>True when <paramref name="t"/> resolves to a numeric primitive (<c>Int</c>/<c>Decimal</c>).</summary>
         private static bool IsNumericType(KoineType t) => t.Name is "Int" or "Decimal";
@@ -414,10 +424,12 @@ public sealed class TypeResolver
                 return Bool;
             }
 
-            // A numeric member op keeps its receiver's type: `delta.abs`.
+            // A numeric member op keeps its receiver's type: `delta.abs`. The result is present, as it
+            // is for min, max, clamp and round: the checker admits an optional receiver only where
+            // `isPresent` narrowed it.
             if (BuiltinOps.NumericMemberOps.Contains(op) && IsNumericType(target))
             {
-                return target;
+                return target.WithOptional(false);
             }
 
             return ErrorType.Instance;
@@ -425,6 +437,15 @@ public sealed class TypeResolver
 
         protected override KoineType VisitCall(CallExpr n)
         {
+            // `Rates.commission(gross, rate)`: the type the operation returns. A name bound in scope is
+            // a value, never a service.
+            if (n.Target is IdentifierExpr serviceName
+                && !_scope.Contains(serviceName.Name)
+                && OperationCall.Resolve(n, Index, _owner.Context) is { } called)
+            {
+                return KoineType.From(called.Operation.ReturnType, Index);
+            }
+
             var op = n.Method;
             if (BuiltinOps.StringCallOps.Contains(op))
             {
@@ -434,6 +455,13 @@ public sealed class TypeResolver
             if (BuiltinOps.CollectionPredicateOps.Contains(op))
             {
                 return Bool; // all/any/none/distinctBy
+            }
+
+            // `x.round(Gross)`, `x.round(2)`: a Decimal stays a Decimal. The arguments are a rounding
+            // point's name, a number of places and a mode, which are not values and are not visited.
+            if (n.Method == RoundingCall.Op && Visit(n.Target) is { } rounded && rounded.Name == "Decimal")
+            {
+                return rounded.WithOptional(false);
             }
 
             // A numeric call on a single value: `a.min(b)`, `a.max(b)`, `x.clamp(low, high)`. Told apart

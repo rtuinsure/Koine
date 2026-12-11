@@ -105,7 +105,8 @@ public static class BuiltinOps
         || CollectionPredicateOps.Contains(name)
         || CollectionAggregateOps.Contains(name)
         || CollectionElementCallOps.Contains(name)
-        || NumericCallOps.Contains(name);
+        || NumericCallOps.Contains(name)
+        || name == RoundingCall.Op;
 
     /// <summary>A call op whose single argument is a lambda selector/predicate.</summary>
     public static bool TakesLambda(string name) =>

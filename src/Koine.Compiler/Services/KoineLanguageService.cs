@@ -208,7 +208,7 @@ public sealed class KoineLanguageService
     private static readonly string[] ContextStarters =
     [
         "module", "import", "value", "quantity", "entity", "aggregate", "enum", "event",
-          "spec", "service", "policy", "readmodel", "query"
+          "spec", "service", "policy", "readmodel", "query", "rounding"
     ];
     private static readonly string[] AggregateStarters =
         ["value", "quantity", "entity", "enum", "event", "spec", "repository"];
@@ -692,6 +692,7 @@ public sealed class KoineLanguageService
             keyword + " ${1:Name} {\n\t$0\n}",
         "entity" => "entity ${1:Name} identified by ${2:Id} {\n\t$0\n}",
         "spec" => "spec ${1:Name} on ${2:Type} = $0",
+        "rounding" => "rounding ${1:Name} { places: ${2:2}  mode: ${3:halfEven} }",
         "query" => "query ${1:Name} { $0 }",
         "import" => "import ${1:Type} from ${2:Context}",
         "contextmap" => "contextmap {\n\t$0\n}",

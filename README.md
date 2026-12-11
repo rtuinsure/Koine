@@ -498,7 +498,8 @@ C# it emits in the [**feature catalogue**](https://atypical-consulting.github.io
 
 **Expression sublanguage** — small and pure (no statements, no I/O): comparisons (`== != < <= > >=`),
 arithmetic (`+ - * /`), numeric operations on a single value (`x.abs`, `a.min(b)`, `a.max(b)`,
-`x.clamp(low, high)`; C# target only for now), logical (`&& || !`), member access (`lines.isEmpty`),
+`x.clamp(low, high)`) and rounding at a named rounding point or to a number of places
+(`x.round(Gross)`, `x.round(2)`, half to even unless a mode is stated; all C# target only for now), a call of a domain-service operation that has a body (`Rates.commission(gross, rate)`, C# target only for now), logical (`&& || !`), member access (`lines.isEmpty`),
 regex `matches /…/`, a `when` guard, identifiers, and literals, including a percent literal (`20%` is
 the Decimal `0.20`).
 

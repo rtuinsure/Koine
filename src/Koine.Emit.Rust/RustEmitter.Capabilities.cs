@@ -16,6 +16,7 @@ public sealed partial class RustEmitter
         EmitConstruct.RealtimeLayer,       // O05 #2173
         EmitConstruct.ConditionalAssignment, // T23
         EmitConstruct.NumericOperation,    // T24
+        EmitConstruct.OperationCall, // T25
     }.ToFrozenSet();
 
     /// <inheritdoc />

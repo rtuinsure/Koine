@@ -176,7 +176,7 @@
       "patterns": [
         {
           "name": "keyword.control.koine",
-          "match": "\\b(identified|by|root|as|guid|sequence|natural|versioned|version|invariant|requires|emit|on|from|operations|import|publishes|subscribes|when|if|then|else|matches|let|in|result)\\b"
+          "match": "\\b(identified|by|root|as|guid|sequence|natural|versioned|version|invariant|requires|emit|on|from|operations|import|publishes|subscribes|rounding|when|if|then|else|matches|let|in|result)\\b"
         },
         {
           "name": "storage.type.koine",

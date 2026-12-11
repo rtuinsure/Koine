@@ -1144,7 +1144,8 @@ public sealed partial class CSharpEmitter : IEmitter
             }
 
             sb.Append(csType).Append(' ').Append(paramName).Append(" = ");
-            sb.Append(translator.Translate(m.Initializer, CSharpExpressionTranslator.NameMode.Property, EnumExpected(m, index, translator.Context)));
+            sb.Append(translator.ConstantDefault(m.Initializer)
+                ?? translator.Translate(m.Initializer, CSharpExpressionTranslator.NameMode.Property, EnumExpected(m, index, translator.Context)));
             return;
         }
 
@@ -1176,7 +1177,8 @@ public sealed partial class CSharpEmitter : IEmitter
                 break;
             case DefaultKind.ConstantDefault:
                 sb.Append(csType).Append(' ').Append(paramName).Append(" = ");
-                sb.Append(translator.Translate(m.Initializer!, CSharpExpressionTranslator.NameMode.Property, EnumExpected(m, index, translator.Context)));
+                sb.Append(translator.ConstantDefault(m.Initializer!)
+                    ?? translator.Translate(m.Initializer!, CSharpExpressionTranslator.NameMode.Property, EnumExpected(m, index, translator.Context)));
                 break;
             case DefaultKind.OptionalNull:
                 sb.Append(csType).Append(' ').Append(paramName).Append(" = null");
@@ -1966,7 +1968,8 @@ public sealed partial class CSharpEmitter : IEmitter
         foreach (Param p in commandParams)
         {
             // With its type: what follows the guard (a condition, a later assignment, an emit) is
-            // translated by the parameter's type, e.g. a fold over a value object or a numeric call.
+            // translated by the parameter's type, e.g. a fold over a value object, a numeric call, or
+            // `amount.round(Gross)` on a Decimal told from a call on some other receiver.
             translator.PushLocal(p.Name, p.Type);
         }
 

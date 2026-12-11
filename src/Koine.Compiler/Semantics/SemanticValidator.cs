@@ -29,6 +29,7 @@ public sealed class SemanticValidator
         new ReferenceDisciplineAnalyzer(),
         new SatisfiabilityAnalyzer(),
         new CrossContextTypeAnalyzer(),
+        new RoundingPointAnalyzer(),
     };
 
     private readonly IReadOnlyList<IModelAnalyzer> _externalAnalyzers;
@@ -707,6 +708,12 @@ public sealed class SemanticValidator
                     }
                 }
                 break;
+            case IntegrationEventDecl ie:
+                // The initializers of an integration event's fields are expressions like any other
+                // member's; left unchecked, a call or a numeric operation in one is never resolved, and
+                // neither the constant-default rule nor a target's refusal ever sees it.
+                ValidateMembersAndInvariants(ie.Members, Array.Empty<Invariant>(), index, resolver, enumMembers, diagnostics);
+                break;
             case ReadModelDecl rm:
                 CqrsValidator.ValidateReadModel(rm, index, resolver, enumMembers, diagnostics);
                 break;
@@ -841,6 +848,17 @@ public sealed class SemanticValidator
                                 $"'{nondeterministic}' cannot be used as a stored default for '{m.Name}'",
                                 m.Span));
                         }
+                    }
+
+                    // A stored default is written out as a constant, and a call of an operation is not
+                    // one. (A derived member, which reads its siblings, may call whatever it likes.)
+                    if (!MemberAnalysis.IsDerived(m, memberNames ??= MemberNameSet(members))
+                        && OperationCall.CallsIn(m.Initializer, index) is [var called, ..]
+                        && index.TryGetOperationCall(called, out OperationCall.Resolved target))
+                    {
+                        diagnostics.Add(Diagnostic.FromSpan(DiagnosticCodes.InvalidOperationCall,
+                            $"the default of '{m.Name}' calls operation '{target.Service.Name}.{target.Operation.Name}', and a default must be a constant; write the value itself",
+                            called.Span));
                     }
 
                     // An optional value can't initialize a non-optional field without a fallback.
@@ -1232,6 +1250,74 @@ public sealed class SemanticValidator
                     ValidateUseCaseBinding(uc, binding, ctx, index, resolver, checker, diagnostics);
                 }
             }
+        }
+
+        ReportOperationCallCycles(ctx, index, diagnostics);
+    }
+
+    /// <summary>
+    /// An operation that reaches itself through the operations it calls would never return, in the
+    /// generated code or in a scenario, and has no value a prover could give it. Each operation on a
+    /// cycle is reported once, at its own call that starts the way back.
+    /// </summary>
+    private static void ReportOperationCallCycles(ContextNode ctx, ModelIndex index, List<Diagnostic> diagnostics)
+    {
+        var callsOf = new Dictionary<OperationDecl, List<(CallExpr Call, OperationCall.Resolved Target)>>(ReferenceEqualityComparer.Instance);
+        var ownerOf = new Dictionary<OperationDecl, ServiceDecl>(ReferenceEqualityComparer.Instance);
+        foreach (ServiceDecl svc in ctx.Services)
+        {
+            foreach (OperationDecl op in svc.Operations)
+            {
+                ownerOf[op] = svc;
+                var calls = new List<(CallExpr, OperationCall.Resolved)>();
+                if (op.Body is not null)
+                {
+                    foreach (CallExpr call in OperationCall.CallsIn(op.Body, index))
+                    {
+                        if (index.TryGetOperationCall(call, out OperationCall.Resolved target))
+                        {
+                            calls.Add((call, target));
+                        }
+                    }
+                }
+
+                callsOf[op] = calls;
+            }
+        }
+
+        foreach ((OperationDecl op, List<(CallExpr Call, OperationCall.Resolved Target)> calls) in callsOf)
+        {
+            foreach ((CallExpr call, OperationCall.Resolved target) in calls)
+            {
+                if (!Reaches(target.Operation, op, new HashSet<OperationDecl>(ReferenceEqualityComparer.Instance)))
+                {
+                    continue;
+                }
+
+                var self = $"{ownerOf[op].Name}.{op.Name}";
+                var through = ReferenceEquals(target.Operation, op)
+                    ? string.Empty
+                    : $" through '{target.Service.Name}.{target.Operation.Name}'";
+                diagnostics.Add(Diagnostic.FromSpan(DiagnosticCodes.OperationCallCycle,
+                    $"operation '{self}' calls itself{through}; an operation must not depend on its own result",
+                    call.Span));
+                break;
+            }
+        }
+
+        bool Reaches(OperationDecl from, OperationDecl goal, HashSet<OperationDecl> seen)
+        {
+            if (ReferenceEquals(from, goal))
+            {
+                return true;
+            }
+
+            if (!seen.Add(from) || !callsOf.TryGetValue(from, out List<(CallExpr Call, OperationCall.Resolved Target)>? next))
+            {
+                return false;
+            }
+
+            return next.Any(n => Reaches(n.Target.Operation, goal, seen));
         }
     }
 

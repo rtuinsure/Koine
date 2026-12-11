@@ -41,6 +41,10 @@ internal sealed class ScenarioInterpreter
     // forever (a StackOverflowException would break the never-throw contract).
     private readonly HashSet<string> _evaluatingDerived = new(StringComparer.Ordinal);
 
+    // The service operations whose bodies are being evaluated. The validator refuses a cycle
+    // (KOI0227), but a model that still has one must degrade to Unknown, not overflow the stack.
+    private readonly HashSet<OperationDecl> _evaluatingOperations = new(ReferenceEqualityComparer.Instance);
+
     private ScenarioInterpreter(SemanticModel sema, IReadOnlyDictionary<string, string>? sourcesByFile)
     {
         _sema = sema;
@@ -444,6 +448,9 @@ internal sealed class ScenarioInterpreter
         private readonly ScenarioInterpreter _owner;
         private Dictionary<string, ScenarioValue> _env;
 
+        /// <summary>How many operation bodies are being evaluated; above zero, the entity's members are out of scope.</summary>
+        private int _operationBodies;
+
         public ScenarioEvalVisitor(ScenarioInterpreter owner, Dictionary<string, ScenarioValue> env)
         {
             _owner = owner;
@@ -479,7 +486,9 @@ internal sealed class ScenarioInterpreter
 
             // A derived member referenced before it is in the environment: compute its initializer, guarding
             // against a self-/mutually-referential initializer that would otherwise recurse forever.
-            Member? derived = _owner._entity.Members.FirstOrDefault(m => m.Name == n.Name && m.Initializer is not null);
+            Member? derived = _operationBodies > 0
+                ? null
+                : _owner._entity.Members.FirstOrDefault(m => m.Name == n.Name && m.Initializer is not null);
             if (derived is not null)
             {
                 if (!_owner._evaluatingDerived.Add(n.Name))
@@ -648,8 +657,72 @@ internal sealed class ScenarioInterpreter
             }
         }
 
+        /// <summary>
+        /// <c>Rates.commission(gross, rate)</c>: the operation's body, evaluated with nothing in scope
+        /// but its parameters bound to the arguments. A name bound here is a value, never a service.
+        /// </summary>
+        private bool TryEvalOperationCall(CallExpr n, out ScenarioValue value)
+        {
+            value = null!;
+            // Inside an operation's body only its parameters are in scope, so a member of the calling
+            // entity that has a service's name does not hide that service there.
+            if (n.Target is not IdentifierExpr receiver
+                || _env.ContainsKey(receiver.Name)
+                || (_operationBodies == 0 && _owner._memberNames.Contains(receiver.Name)))
+            {
+                return false;
+            }
+
+            OperationCall.Resolved? resolved = _owner._index.TryGetOperationCall(n, out OperationCall.Resolved noted)
+                ? noted
+                : OperationCall.Resolve(n, _owner._index, _owner._entityContext);
+            if (resolved is not { Operation: { Body: { } body } operation })
+            {
+                return false;
+            }
+
+            var arguments = new Dictionary<string, ScenarioValue>(StringComparer.Ordinal);
+            for (var i = 0; i < operation.Parameters.Count; i++)
+            {
+                ScenarioValue argument = Visit(n.Args[i]);
+
+                // An Int passed for a Decimal parameter is a Decimal inside the operation.
+                arguments[operation.Parameters[i].Name] =
+                    argument is ScenarioValue.Num { IsInteger: true } whole && operation.Parameters[i].Type.Name == "Decimal"
+                        ? whole with { IsInteger = false }
+                        : argument;
+            }
+
+            if (!_owner._evaluatingOperations.Add(operation))
+            {
+                value = new ScenarioValue.Unknown($"operation '{resolved.Value.Service.Name}.{operation.Name}' calls itself");
+                return true;
+            }
+
+            Dictionary<string, ScenarioValue> saved = _env;
+            _env = arguments;
+            _operationBodies++;
+            try
+            {
+                value = Visit(body);
+            }
+            finally
+            {
+                _operationBodies--;
+                _env = saved;
+                _owner._evaluatingOperations.Remove(operation);
+            }
+
+            return true;
+        }
+
         protected override ScenarioValue VisitCall(CallExpr n)
         {
+            if (TryEvalOperationCall(n, out ScenarioValue called))
+            {
+                return called;
+            }
+
             ScenarioValue target = Visit(n.Target);
 
             switch (n.Method)
@@ -663,6 +736,15 @@ internal sealed class ScenarioInterpreter
                 case "any":
                 case "none":
                     return EvalQuantifier(n.Method, target, n.Args);
+
+                case RoundingCall.Op when target is ScenarioValue.Num unrounded && RoundingCall.Resolve(n, _owner._index) is { } rounding:
+                    // The same System.Math.Round the emitted C# calls, with the mode the model states.
+                    return new ScenarioValue.Num(
+                        Math.Round(
+                            unrounded.Value,
+                            rounding.Places,
+                            rounding.Mode == RoundingMode.HalfEven ? MidpointRounding.ToEven : MidpointRounding.AwayFromZero),
+                        IsInteger: false);
 
                 case "min" or "max" or "clamp" when BuiltinOps.IsNumericCallShape(n):
                     return EvalNumericCall(n.Method, target, n.Args);

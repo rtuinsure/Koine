@@ -28,6 +28,7 @@ public class TargetCapabilityTests
         ["T18"] = [EmitConstruct.DomainService],
         ["T23"] = [EmitConstruct.ConditionalAssignment],
         ["T24"] = [EmitConstruct.NumericOperation],
+        ["T25"] = [EmitConstruct.OperationCall],
         ["A02"] = [EmitConstruct.UseCase],
         ["A05"] = [EmitConstruct.Policy],
         ["A08"] = [EmitConstruct.Subscriber],
@@ -55,7 +56,7 @@ public class TargetCapabilityTests
     /// ADR 0037) instead of the <c>KOI1701</c> notice the two lists above are about.
     /// </summary>
     private static readonly EmitConstruct[] RefusedConstructs =
-        [EmitConstruct.ConditionalAssignment, EmitConstruct.NumericOperation];
+        [EmitConstruct.ConditionalAssignment, EmitConstruct.NumericOperation, EmitConstruct.OperationCall];
 
     /// <summary>
     /// The model constructs the pizzeria template uses: all of them but a use-case binding, which the
@@ -414,6 +415,46 @@ public class TargetCapabilityTests
     }
 
     /// <summary>
+    /// A <c>round</c> is a numeric operation like the others: C# emits it, and a target with no
+    /// lowering refuses each use. A rounding point that nothing uses is not a reason to refuse.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Targets))]
+    public void A_round_is_emitted_or_refused_never_left_out(string target)
+    {
+        var source = string.Join("\n",
+            "context Pricing {",
+            "  rounding Gross { places: 2, mode: halfEven }",
+            "  value Row {",
+            "    net: Decimal",
+            "    gross: Decimal = net.round(Gross)",
+            "    legacy: Decimal = net.round(2, halfAwayFromZero)",
+            "  }",
+            "}",
+            "");
+        var emitter = Create(target);
+        var result = new KoineCompiler().Compile([new SourceFile("pricing.koi", source)], emitter);
+
+        if (emitter.UnsupportedConstructs.Contains(EmitConstruct.NumericOperation))
+        {
+            result.Success.ShouldBeFalse();
+            result.Files.ShouldBeEmpty();
+            Koi1704(result).Select(d => (d.Line, d.Column, d.Properties!["operation"]))
+                .ShouldBe([(5, 22, "round"), (6, 23, "round")]);
+        }
+        else
+        {
+            result.Success.ShouldBeTrue(string.Join("\n", result.Diagnostics));
+            Koi1704(result).ShouldBeEmpty();
+        }
+
+        var unused = source.Replace("net.round(Gross)", "net", StringComparison.Ordinal)
+            .Replace("net.round(2, halfAwayFromZero)", "net", StringComparison.Ordinal);
+        new KoineCompiler().Compile([new SourceFile("pricing.koi", unused)], Create(target))
+            .Success.ShouldBeTrue();
+    }
+
+    /// <summary>
     /// The refusal is not a notice: a severity override or a <c>koine:disable</c> comment that could
     /// lower it would send the model on to an emitter with no lowering for the operation.
     /// </summary>
@@ -505,6 +546,61 @@ public class TargetCapabilityTests
 
         result.Success.ShouldBeFalse();
         Koi1704(result).ShouldHaveSingleItem().Properties!["operation"].ShouldBe("abs");
+    }
+
+    /// <summary>
+    /// A call of a service operation is part of an expression too (ADR 0039): C# emits it, and a target
+    /// with no lowering refuses each call with its own error. A service nothing calls is no reason to refuse.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Targets))]
+    public void An_operation_call_is_emitted_or_refused_never_left_out(string target)
+    {
+        var source = string.Join("\n",
+            "context Pricing {",
+            "  service Rates {",
+            "    operation commission(gross: Decimal, rate: Decimal): Decimal = gross * rate",
+            "    operation twice(x: Decimal): Decimal = Rates.commission(x, 2)",
+            "  }",
+            "  value Row {",
+            "    gross: Decimal",
+            "    rate: Decimal",
+            "    commission: Decimal = Rates.commission(gross, rate)",
+            "  }",
+            "}",
+            "");
+        var emitter = Create(target);
+        var result = new KoineCompiler().Compile([new SourceFile("pricing.koi", source)], emitter);
+        var refused = result.Diagnostics.Where(d => d.Code == DiagnosticCodes.OperationCallUnsupportedByTarget).ToList();
+
+        if (emitter.UnsupportedConstructs.Contains(EmitConstruct.OperationCall))
+        {
+            result.Success.ShouldBeFalse();
+            result.Files.ShouldBeEmpty();
+            refused.ShouldAllBe(d => d.Severity == DiagnosticSeverity.Error && d.Properties!["target"] == target);
+            refused.Select(d => (d.Line, d.Column, d.Properties!["operation"]))
+                .ShouldBe([(4, 44, "Rates.commission"), (9, 27, "Rates.commission")]);
+            refused[0].Properties!["construct"].ShouldBe(nameof(EmitConstruct.OperationCall));
+        }
+        else
+        {
+            result.Success.ShouldBeTrue(string.Join("\n", result.Diagnostics));
+            refused.ShouldBeEmpty();
+        }
+
+        Koi1701(result).Where(d => d.Properties!["construct"] == nameof(EmitConstruct.OperationCall)).ShouldBeEmpty();
+
+        // The same services with no call build for every target.
+        var uncalled = source.Replace("Rates.commission(gross, rate)", "gross * rate").Replace("Rates.commission(x, 2)", "x * 2");
+        new KoineCompiler().Compile([new SourceFile("pricing.koi", uncalled)], Create(target))
+            .Diagnostics.ShouldNotContain(d => d.Code == DiagnosticCodes.OperationCallUnsupportedByTarget);
+    }
+
+    [Fact]
+    public void Only_csharp_implements_operation_calls_for_now()
+    {
+        MatrixTargets.Where(t => !Create(t).UnsupportedConstructs.Contains(EmitConstruct.OperationCall))
+            .ShouldBe(["csharp"]);
     }
 
     [Fact]

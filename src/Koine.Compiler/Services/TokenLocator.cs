@@ -25,7 +25,7 @@ internal static class TokenLocator
     private static readonly HashSet<string> BlockKeywords = new(StringComparer.Ordinal)
     {
         "context", "module", "value", "quantity", "entity", "aggregate", "enum", "event",
-        "spec", "service", "policy", "repository", "states", "readmodel",
+        "spec", "service", "policy", "repository", "states", "readmodel", "rounding",
     };
 
     // Block keywords whose declared type has fields that are in scope inside its body

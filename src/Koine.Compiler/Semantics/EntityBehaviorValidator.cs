@@ -795,6 +795,17 @@ internal static class EntityBehaviorValidator
             return;
         }
 
+        // A state taken from an operation's result has no name the state machine could check, and
+        // nothing checks it at run time either, so the assignment would move the field anywhere.
+        if (tr.GetAssigned() is CallExpr call
+            && index.TryGetOperationCall(call, out OperationCall.Resolved called))
+        {
+            diagnostics.Add(Diagnostic.FromSpan(DiagnosticCodes.InvalidOperationCall,
+                $"'{tr.Field}' has a state machine, which checks a transition by the state's name, so it cannot take its value from operation '{called.Service.Name}.{called.Operation.Name}'; name the state",
+                call.Span));
+            return;
+        }
+
         // A conditional transition still names its target state, so it is checked like any other.
         if (tr.GetAssigned() is not IdentifierExpr stateRef)
         {

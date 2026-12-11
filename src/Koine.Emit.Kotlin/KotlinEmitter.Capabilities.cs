@@ -15,6 +15,7 @@ public sealed partial class KotlinEmitter
         EmitConstruct.RealtimeLayer,       // O05 #2215
         EmitConstruct.ConditionalAssignment, // T23
         EmitConstruct.NumericOperation,    // T24
+        EmitConstruct.OperationCall, // T25
     }.ToFrozenSet();
 
     /// <inheritdoc />

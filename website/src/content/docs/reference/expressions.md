@@ -171,10 +171,58 @@ entity Quote identified by QuoteId {
 - `abs` of the smallest `Int` (-2147483648) has no `Int` result. The generated C# throws
   `System.OverflowException` there, and a scenario reports an arithmetic overflow.
 
-These operations are implemented for the C# target. The other targets refuse a model that uses one
+### 9.4.2 Rounding
+
+`x.round(…)` rounds a `Decimal`. Where it rounds, to how many places and how a half is treated are
+all written in the model: nothing is left to a default of the target language.
+
+| Koine | Meaning | Emitted C# |
+|-------|---------|------------|
+| `x.round(Gross)` | round at the rounding point `Gross`, with its places and its mode | `System.Math.Round(x, 2, System.MidpointRounding.ToEven)` |
+| `x.round(2)` | round to 2 decimal places, half to even | `System.Math.Round(x, 2, System.MidpointRounding.ToEven)` |
+| `x.round(2, halfAwayFromZero)` | round to 2 decimal places, half away from zero | `System.Math.Round(x, 2, System.MidpointRounding.AwayFromZero)` |
+
+A **rounding point** is declared in a context and states both settings:
+
+```koine
+context Pricing {
+  rounding Gross           { places: 2, mode: halfEven }
+  rounding PartyCommission { places: 2, mode: halfAwayFromZero }
+  rounding Share           { places: 8, mode: halfEven }
+
+  entity PremiumRow identified by RowId {
+    targetGross: Decimal
+    rate:        Decimal
+    gross:       Decimal = targetGross.round(Gross)
+    commission:  Decimal = (gross * rate).round(PartyCommission)
+  }
+}
+```
+
+- The two modes are `halfEven` (2.125 → 2.12, 2.135 → 2.14) and `halfAwayFromZero` (2.125 → 2.13,
+  -2.125 → -2.13). They differ only when the value is exactly half way.
+- A rounding point states `places` (0 to 28) and `mode`, each once, and nothing else (`KOI0225`
+  otherwise). A point has no default mode. Only the plain form `x.round(2)` defaults, to half to even.
+- A point's name is declared once in a model, and a point declared in one context can be named from
+  another. Naming an undeclared point is `KOI0224`.
+- The places and the mode are fixed in the model. A member, a parameter or a computed value in their
+  place is an error, so the rounding of a figure can be read from the model alone.
+- At a point the point's name is the only argument: `x.round(Gross, halfEven)` is an error
+  (`KOI0208`), because the point already states its mode.
+- The receiver must be a `Decimal` (`KOI0223` otherwise); an `Int` has nothing to round.
+- `rounding` is a soft keyword: it can still name a member or a parameter, and refer to a type. It
+  cannot be the declared name of a type, an enum member, a command or an event.
+- An identifier inside `round(...)` names a rounding point or a mode, never a member: a point may
+  share its name with a member or a spec without the two being confused.
+- The generated documentation lists each context's rounding points with their places and modes.
+
+These operations, rounding included, are implemented for the C# target. The other targets refuse a model that uses one
 with the error `KOI1704`; see the [target feature matrix](/Koine/reference/target-feature-matrix/)
 (row T24). `KOI1704` is a refusal, not a notice: a `diagnostics.KOI1704` override or a
 `koine:disable` comment does not lower it, because the target has nothing to emit for the operation.
+
+A call whose receiver is a domain service, `Rates.commission(gross, rate)`, runs an operation of that
+service; see [Calling an operation from an expression](/Koine/reference/specs-services-policies/#calling-an-operation-from-an-expression).
 
 ## 9.5 Comparison
 
