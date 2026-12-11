@@ -113,6 +113,10 @@ internal sealed class ExpressionChecker
                 else
                 {
                     Check(g.Condition, scope);
+                    if (_resolver.Infer(g.Body, scope) is { } bodyType && bodyType is not { Name: "Bool", IsOptional: false })
+                    {
+                        _index.NoteValueGuard(g);
+                    }
                 }
 
                 CheckNarrowed(g.Body, scope, g.Condition, positive: true, expected);
@@ -1634,11 +1638,18 @@ internal sealed class ExpressionChecker
             return;
         }
 
+        // A guarded call, numeric operation or rounding is written as `cond ? value : absent` by the C#
+        // target, and refused (KOI1704, KOI1705) by every target that would drop the condition.
+        if (GuardedValue.TakesAnOperandPresent(guard.Body, _index, _resolver.Context))
+        {
+            return;
+        }
+
         var why = TypeResolver.IsBool(type)
             ? "an optional Bool, which a rule cannot be"
             : $"a '{FullName(type)}', not a Bool";
         Report(DiagnosticCodes.GuardedAssignment,
-            $"the 'when' inside the value assigned to '{_assignedField}' follows {why}, so it is not a rule and would be dropped. " +
+            $"the 'when' inside the value assigned to '{_assignedField}' follows {why}, so it is not a rule: it would make the value absent when its condition is false, and not every target writes that. " +
             "Write 'if <condition> then <value> else <other value>'",
             guard);
     }

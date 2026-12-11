@@ -536,6 +536,93 @@ public class TargetCapabilityTests
         }
     }
 
+    /// <summary>
+    /// Every kind of expression a target may refuse, written in a binding's argument: the target that
+    /// leaves the binding out writes none of them, so none is refused there.
+    /// </summary>
+    public static TheoryData<string, string> TargetsAndBindingArguments()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (var target in MatrixTargets)
+        {
+            foreach (var argument in new[]
+            {
+                "by.abs",
+                "Rates.fee(by)",
+                "Rates.fee(by).abs",
+                "if by > 1 then Rates.fee(by) else 0",
+                "let n = by in Rates.fee(n)",
+                "Rates.fee(by) when by > 1",
+            })
+            {
+                data.Add(target, argument);
+            }
+        }
+
+        return data;
+    }
+
+    private const string CallInABinding =
+        "context Lending {\n" +
+        "  aggregate Loans root Loan {\n" +
+        "    entity Loan identified by LoanId {\n" +
+        "      days: Int = 0\n" +
+        "      command extend(by: Int?) {\n" +
+        "        days -> days + (by ?? 0)\n" +
+        "      }\n" +
+        "    }\n" +
+        "  }\n" +
+        "  service Rates {\n" +
+        "    operation fee(x: Int): Int = x * 2\n" +
+        "  }\n" +
+        "  service LoanService {\n" +
+        "    usecase Extend(loan: LoanId, by: Int) = Loan[loan].extend(by: ARGUMENT)\n" +
+        "  }\n" +
+        "}\n";
+
+    [Theory]
+    [MemberData(nameof(TargetsAndBindingArguments))]
+    public void Nothing_in_a_binding_the_target_leaves_out_is_refused(string target, string argument)
+    {
+        var emitter = Create(target);
+        var result = new KoineCompiler().Compile(
+            [new SourceFile("lending.koi", CallInABinding.Replace("ARGUMENT", argument))], emitter);
+
+        result.Diagnostics.ShouldNotContain(d => d.Code == DiagnosticCodes.NumericOperationUnsupportedByTarget
+            || d.Code == DiagnosticCodes.OperationCallUnsupportedByTarget);
+        result.Success.ShouldBeTrue(string.Join("\n", result.Diagnostics.Select(d => d.ToString())));
+        if (emitter.UnsupportedConstructs.Contains(EmitConstruct.UseCaseBinding))
+        {
+            Koi1701(result).ShouldContain(d => d.Properties!["construct"] == nameof(EmitConstruct.UseCaseBinding));
+        }
+
+        if (target == "csharp")
+        {
+            // C# writes the binding with the application layer on, so the generated code must stand.
+            var withBinding = new KoineCompiler().Compile(
+                [new SourceFile("lending.koi", CallInABinding.Replace("ARGUMENT", argument))],
+                new CSharpEmitter(R18CSharpApplicationTests.AppOn));
+            withBinding.Success.ShouldBeTrue(string.Join("\n", withBinding.Diagnostics));
+            withBinding.Files.ShouldContain(f => f.RelativePath.EndsWith("LoanServiceApplication.cs", StringComparison.Ordinal));
+            TestSupport.Compile(withBinding.Files).Errors.ShouldBeEmpty();
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(TargetsWithoutUseCaseBinding))]
+    public void A_call_outside_the_binding_is_still_refused(string target)
+    {
+        string source = CallInABinding
+            .Replace("ARGUMENT", "Rates.fee(by)")
+            .Replace("days -> days + (by ?? 0)", "days -> Rates.fee(days)");
+
+        var result = new KoineCompiler().Compile([new SourceFile("lending.koi", source)], Create(target));
+
+        result.Success.ShouldBeFalse();
+        result.Diagnostics.Where(d => d.Code == DiagnosticCodes.OperationCallUnsupportedByTarget)
+            .Select(d => (d.Line, d.Column)).ShouldBe([(6, 17)]);
+    }
+
     [Fact]
     public void A_numeric_operation_outside_the_binding_is_still_refused()
     {

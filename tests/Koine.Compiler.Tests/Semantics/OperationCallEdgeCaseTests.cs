@@ -307,6 +307,40 @@ public class OperationCallEdgeCaseTests
         refused.Message.ShouldContain("state machine");
     }
 
+    [Theory]
+    // The state comes from a call wherever the call sits in the value.
+    [InlineData("status -> if n > 1 then Rates.pick(Closed) else Draft")]
+    [InlineData("status -> if n > 1 then Priced else Rates.pick(Closed)")]
+    [InlineData("status -> let s = Rates.pick(Closed) in s")]
+    [InlineData("status -> Rates.pick(Closed) when n > 1")]
+    [InlineData("status -> if n > 1 then Rates.pick(Closed) else Rates.pick(Priced)")]
+    [InlineData("status -> if Rates.big(n) then Rates.pick(Closed) else Draft")]
+    [InlineData("status -> (Rates.pick(Closed) when n > 1) ?? Draft")]
+    [InlineData("status -> if n > 1 then (let s = Draft in Rates.pick(s)) else Draft")]
+    public void A_call_that_gives_a_state_field_its_value_is_refused_wherever_it_sits(string assignment)
+    {
+        CompileResult result = Staged(assignment);
+
+        // The command's assignment is on line 15, indented by eight spaces. Each call of `pick` is
+        // reported at its own position; `big` only decides between named states and is not.
+        int[] expected = Enumerable.Range(0, assignment.Length)
+            .Where(i => string.CompareOrdinal(assignment, i, "Rates.pick", 0, 10) == 0)
+            .Select(i => 9 + i).ToArray();
+        result.Success.ShouldBeFalse();
+        Errors(result).ShouldAllBe(d => d.Code == DiagnosticCodes.InvalidOperationCall && d.Message.Contains("Rates.pick"));
+        Errors(result).Select(d => (d.Line, d.Column)).ShouldBe(expected.Select(c => (15, c)).ToArray());
+    }
+
+    [Theory]
+    [InlineData("status -> if Rates.big(n) then Priced else Draft")]
+    [InlineData("status -> Priced when Rates.big(n)")]
+    // A call of the state's own type that is only compared decides nothing about the new state.
+    [InlineData("status -> if Rates.pick(status) == Draft then Priced else status")]
+    public void A_call_that_only_chooses_between_named_states_is_accepted(string assignment)
+    {
+        ShouldBuild(Staged(assignment));
+    }
+
     [Fact]
     public void A_named_state_is_still_checked_and_a_field_without_a_state_machine_takes_a_call()
     {
@@ -370,6 +404,77 @@ public class OperationCallEdgeCaseTests
 
         // In the service's own context the simple name is kept.
         File(result, "Local.cs").ShouldContain("=> new Rates().Commission(Amount, 0.1m);");
+    }
+
+    [Fact]
+    public void A_guarded_call_in_a_shared_kernel_value_keeps_its_condition()
+    {
+        CompileResult result = Compile(
+            "context Pricing {",
+            "  service Rates {",
+            "    operation commission(gross: Decimal, rate: Decimal): Decimal = gross * rate",
+            "  }",
+            "  value Money {",
+            "    amount: Decimal",
+            "    fee: Decimal? = Rates.commission(amount, 0.1) when amount > 1",
+            "  }",
+            "}",
+            "context Billing {",
+            "  service Rates {",
+            "    operation commission(gross: Decimal, rate: Decimal): Int = 0",
+            "  }",
+            "  value Line { price: Money }",
+            "}",
+            "contextmap {",
+            "  Pricing <-> Billing: shared-kernel { Money }",
+            "}");
+
+        result.Success.ShouldBeTrue(string.Join("\n", result.Diagnostics));
+        (System.Reflection.Assembly? assembly, IReadOnlyList<string> errors) = TestSupport.Compile(result.Files);
+        errors.ShouldBeEmpty();
+        File(result, "Money.cs").ShouldContain("=> ((Amount > 1) ? (decimal?)(new global::Pricing.Rates().Commission(Amount, 0.1m)) : null);");
+
+        Type money = assembly!.GetTypes().Single(t => t.Name == "Money");
+        System.Reflection.PropertyInfo fee = money.GetProperty("Fee")!;
+        fee.GetValue(Activator.CreateInstance(money, [0.5m])).ShouldBeNull();
+        fee.GetValue(Activator.CreateInstance(money, [10m])).ShouldBe(1.0m);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_guarded_call_in_another_context_s_request_validator_keeps_its_type_and_condition(bool billingHasItsOwn)
+    {
+        // Billing's own `Rates.fee`, when it has one, returns an Int: it must decide neither the call
+        // nor the type the guarded value is cast to.
+        string own = billingHasItsOwn ? "  service Rates { operation fee(gross: Decimal): Int = 0 }" : "";
+        CompileResult result = Compile(
+            new CSharpEmitter(R18CSharpApplicationTests.AppOn),
+            "context Pricing {",
+            "  service Rates {",
+            "    operation fee(gross: Decimal): Decimal = gross / 10",
+            "  }",
+            "  value Money {",
+            "    amount: Decimal",
+            "    invariant ((Rates.fee(amount) when amount > 100) ?? 0) >= 0 \"not negative\"",
+            "  }",
+            "}",
+            "context Billing {",
+            "  import Pricing.{ Money }",
+            own,
+            "  aggregate Invoices root Invoice {",
+            "    entity Invoice identified by InvoiceId {",
+            "      total: Decimal = 0",
+            "      command pay(price: Money) {",
+            "        total -> price.amount",
+            "      }",
+            "    }",
+            "  }",
+            "}");
+
+        ShouldBuild(result);
+        File(result, "InvoicePayRequestValidator.cs")
+            .ShouldContain("(((p.Amount > 100) ? (decimal?)(new global::Pricing.Rates().Fee(p.Amount)) : null) ?? 0) >= 0");
     }
 
     [Theory]
@@ -443,12 +548,13 @@ public class OperationCallEdgeCaseTests
     }
 
     [Fact]
-    public void Guarded_arithmetic_is_still_left_to_lifted_arithmetic()
+    public void Guarded_arithmetic_is_guarded_like_any_other_value()
     {
+        // Every value behind `when` is written the same way now (ValueGuardTests covers the rest).
         CompileResult result = Guarded("plain: Decimal? = qty * 2 when qty.isPresent");
 
         ShouldBuild(result);
-        File(result, "Row.cs").ShouldContain("=> (Qty * 2);");
+        File(result, "Row.cs").ShouldContain("=> (Qty is not null ? (decimal?)((Qty * 2)) : null);");
     }
 
     [Fact]

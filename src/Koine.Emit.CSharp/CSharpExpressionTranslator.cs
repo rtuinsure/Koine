@@ -833,18 +833,20 @@ internal sealed class CSharpExpressionTranslator
                 sb.Append(')');
                 break;
 
-            case GuardExpr g when MustNotRunUnguarded(g.Body) && GuardedType(g.Body) is { } guarded:
-                // A call, a numeric operation or a rounding takes its operand unwrapped, so it must not
-                // run when the condition is false: the value is then absent.
-                sb.Append('(').Append(Render(g.Condition, mode)).Append(" ? (").Append(guarded).Append(")(");
+            case GuardExpr g:
+                // A value guard (`half: Int? = qty / 2 when qty.isPresent`, `v: Decimal? = x when flag`)
+                // is absent when its condition is false, and its body is not evaluated then: a call, a
+                // numeric operation or a rounding takes its operand unwrapped. The cast gives both
+                // branches one nullable type; with no known type, C# infers it from the target.
+                sb.Append('(').Append(Render(g.Condition, mode)).Append(" ? ");
+                if (GuardedType(g.Body) is { } guarded)
+                {
+                    sb.Append('(').Append(guarded).Append(')');
+                }
+
+                sb.Append('(');
                 Write(g.Body, mode, sb);
                 sb.Append(") : null)");
-                break;
-
-            case GuardExpr g:
-                // A value guard (`half: Int? = qty / 2 when qty.isPresent`) translates to its body,
-                // which C#'s lifted nullable arithmetic already makes absent when the condition is false.
-                Write(g.Body, mode, sb);
                 break;
 
             case LetExpr let:
@@ -1524,14 +1526,6 @@ internal sealed class CSharpExpressionTranslator
 
         sb.Append(')');
     }
-
-    /// <summary>
-    /// Whether a guarded value reaches a service operation, a numeric operation or a rounding. Each
-    /// unwraps an operand that <c>isPresent</c> narrowed (<c>.Value</c>, or a throw), so unlike lifted
-    /// arithmetic it cannot be left to yield absent by itself.
-    /// </summary>
-    private bool MustNotRunUnguarded(Expr body) =>
-        GuardedValue.TakesAnOperandPresent(body, _index, Context) || OperationCall.CallsIn(body, _index).Count > 0;
 
     /// <summary>The nullable C# type a guarded value has, or <c>null</c> when its type is not known here.</summary>
     private string? GuardedType(Expr body) =>

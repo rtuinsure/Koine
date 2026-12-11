@@ -777,6 +777,46 @@ internal static class EntityBehaviorValidator
     /// only ever satisfy MORE readily, never wrongly deny — so it deliberately keeps the flat, 1-arg
     /// overload rather than threading context through it too.
     /// </remarks>
+    /// <summary>The calls in <paramref name="value"/> whose result can be the value itself.</summary>
+    private static IEnumerable<CallExpr> CallsThatBecomeTheValue(Expr value)
+    {
+        switch (value)
+        {
+            case CallExpr call:
+                yield return call;
+                break;
+            case ConditionalExpr c:
+                foreach (CallExpr inner in CallsThatBecomeTheValue(c.Then).Concat(CallsThatBecomeTheValue(c.Else)))
+                {
+                    yield return inner;
+                }
+
+                break;
+            case LetExpr let:
+                foreach (CallExpr inner in let.Bindings.SelectMany(b => CallsThatBecomeTheValue(b.Value))
+                    .Concat(CallsThatBecomeTheValue(let.Body)))
+                {
+                    yield return inner;
+                }
+
+                break;
+            case CoalesceExpr co:
+                foreach (CallExpr inner in CallsThatBecomeTheValue(co.Left).Concat(CallsThatBecomeTheValue(co.Right)))
+                {
+                    yield return inner;
+                }
+
+                break;
+            case GuardExpr g:
+                foreach (CallExpr inner in CallsThatBecomeTheValue(g.Body))
+                {
+                    yield return inner;
+                }
+
+                break;
+        }
+    }
+
     private static void CheckTransitionReachable(
         EntityDecl entity, Transition tr, Member target, ModelIndex index, TypeResolver resolver, List<Diagnostic> diagnostics)
     {
@@ -796,13 +836,27 @@ internal static class EntityBehaviorValidator
         }
 
         // A state taken from an operation's result has no name the state machine could check, and
-        // nothing checks it at run time either, so the assignment would move the field anywhere.
-        if (tr.GetAssigned() is CallExpr call
-            && index.TryGetOperationCall(call, out OperationCall.Resolved called))
+        // nothing checks it at run time either, so the assignment would move the field anywhere. That
+        // holds wherever the call's result can become the value: a branch of an `if`, the body or a
+        // binding of a `let`, either side of `??`, the body of a `when`. A call in a condition or a
+        // comparison only decides between named states, so it is not refused.
+        int stateCalls = 0;
+        foreach (CallExpr call in CallsThatBecomeTheValue(tr.GetAssigned()))
         {
+            if (!index.TryGetOperationCall(call, out OperationCall.Resolved called))
+            {
+                continue;
+            }
+
+            stateCalls++;
+
             diagnostics.Add(Diagnostic.FromSpan(DiagnosticCodes.InvalidOperationCall,
                 $"'{tr.Field}' has a state machine, which checks a transition by the state's name, so it cannot take its value from operation '{called.Service.Name}.{called.Operation.Name}'; name the state",
                 call.Span));
+        }
+
+        if (stateCalls > 0)
+        {
             return;
         }
 

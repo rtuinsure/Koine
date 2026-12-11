@@ -80,6 +80,21 @@ public class ConditionalAssignmentEdgeCaseTests
     private static CompileResult Compile(string source, IEmitter emitter) =>
         new KoineCompiler().Compile([new SourceFile("billing.koi", source)], emitter);
 
+    /// <summary>
+    /// The one KOI0509 a refused guard reports. A guard whose body is not a plain Bool is a value guard,
+    /// typed optional, so the value may also be refused for its type (KOI0401 for a field that must be
+    /// present, KOI0404 for a selector that must be). Nothing else may be reported.
+    /// </summary>
+    private static Diagnostic TheGuardRefusal(CompileResult result)
+    {
+        result.Success.ShouldBeFalse();
+        List<Diagnostic> errors = result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+        errors.Select(d => d.Code).Distinct()
+            .Except([DiagnosticCodes.GuardedAssignment, DiagnosticCodes.OptionalAssignedToNonOptional, DiagnosticCodes.AggregateSelectorOptional])
+            .ShouldBeEmpty(string.Join("\n", errors));
+        return errors.Single(d => d.Code == DiagnosticCodes.GuardedAssignment);
+    }
+
     private static string Emitted(IEmitter emitter, string fileSuffix)
     {
         CompileResult result = Compile(Model, emitter);
@@ -249,8 +264,7 @@ public class ConditionalAssignmentEdgeCaseTests
         CompileResult result = Compile(source, new CSharpEmitter());
 
         result.Success.ShouldBeFalse();
-        Diagnostic refused = result.Diagnostics.Single(d => d.Severity == DiagnosticSeverity.Error);
-        refused.Code.ShouldBe(DiagnosticCodes.GuardedAssignment);
+        Diagnostic refused = TheGuardRefusal(result);
         refused.Message.ShouldContain("inside a 'let'");
     }
 
@@ -266,8 +280,7 @@ public class ConditionalAssignmentEdgeCaseTests
         CompileResult result = Compile(source, new CSharpEmitter());
 
         result.Success.ShouldBeFalse();
-        Diagnostic refused = result.Diagnostics.Single(d => d.Severity == DiagnosticSeverity.Error);
-        refused.Code.ShouldBe(DiagnosticCodes.GuardedAssignment);
+        Diagnostic refused = TheGuardRefusal(result);
         refused.Message.ShouldContain("not a Bool");
     }
 
@@ -290,10 +303,9 @@ public class ConditionalAssignmentEdgeCaseTests
         CompileResult result = Compile(source, new CSharpEmitter());
 
         result.Success.ShouldBeFalse();
-        Diagnostic refused = result.Diagnostics.Single(d => d.Severity == DiagnosticSeverity.Error);
-        refused.Code.ShouldBe(DiagnosticCodes.GuardedAssignment);
+        Diagnostic refused = TheGuardRefusal(result);
         refused.Message.ShouldContain(why);
-        refused.Message.ShouldContain("would be dropped");
+        refused.Message.ShouldContain("not a rule");
     }
 
     [Fact]
@@ -308,8 +320,7 @@ public class ConditionalAssignmentEdgeCaseTests
         CompileResult result = Compile(source, new CSharpEmitter());
 
         result.Success.ShouldBeFalse();
-        Diagnostic refused = result.Diagnostics.Single(d => d.Severity == DiagnosticSeverity.Error);
-        refused.Code.ShouldBe(DiagnosticCodes.GuardedAssignment);
+        Diagnostic refused = TheGuardRefusal(result);
         refused.Message.ShouldContain("inside a 'let'");
     }
 

@@ -158,31 +158,32 @@ internal static class TargetCapabilityCheck
         // knows `x.abs` is the built-in and not a user member named `abs`). An expression cannot be
         // left out of the output, so this is an error, not the KOI1701 notice.
         // The one place an expression IS left out is a use-case binding on a target that does not emit
-        // bindings (reported above as KOI1701): its arguments are never written, so an operation in
-        // them is nothing the target has to implement.
-        if (unsupported.Contains(EmitConstruct.NumericOperation))
+        // bindings (reported above as KOI1701): its arguments are never written, so an operation or a
+        // call in them is nothing the target has to implement. The same set serves both refusals below.
+        var leftOut = new NodesIn();
+        if ((unsupported.Contains(EmitConstruct.NumericOperation) || unsupported.Contains(EmitConstruct.OperationCall))
+            && (unsupported.Contains(EmitConstruct.UseCaseBinding) || unsupported.Contains(EmitConstruct.UseCase)))
         {
-            var leftOut = new NodesIn();
-            if (unsupported.Contains(EmitConstruct.UseCaseBinding) || unsupported.Contains(EmitConstruct.UseCase))
+            foreach (var binding in model.Contexts
+                .SelectMany(ctx => ctx.Services)
+                .SelectMany(service => service.UseCases)
+                .Select(useCase => useCase.Binding)
+                .OfType<BehaviorCall>())
             {
-                foreach (var binding in model.Contexts
-                    .SelectMany(ctx => ctx.Services)
-                    .SelectMany(service => service.UseCases)
-                    .Select(useCase => useCase.Binding)
-                    .OfType<BehaviorCall>())
+                if (binding.Instance is { } instance)
                 {
-                    if (binding.Instance is { } instance)
-                    {
-                        leftOut.Visit(instance);
-                    }
+                    leftOut.Visit(instance);
+                }
 
-                    foreach (var arg in binding.Args)
-                    {
-                        leftOut.Visit(arg.Value);
-                    }
+                foreach (var arg in binding.Args)
+                {
+                    leftOut.Visit(arg.Value);
                 }
             }
+        }
 
+        if (unsupported.Contains(EmitConstruct.NumericOperation))
+        {
             foreach (var use in index.NumericOperations)
             {
                 if (leftOut.Nodes.Contains(use))
@@ -211,6 +212,11 @@ internal static class TargetCapabilityCheck
         {
             foreach (var call in index.OperationCalls)
             {
+                if (leftOut.Nodes.Contains(call))
+                {
+                    continue;
+                }
+
                 var operation = index.TryGetOperationCall(call, out var called)
                     ? $"{called.Service.Name}.{called.Operation.Name}"
                     : call.Method;

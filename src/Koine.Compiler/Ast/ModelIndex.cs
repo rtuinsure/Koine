@@ -83,6 +83,27 @@ public sealed class ModelIndex
         }
     }
 
+    /// <summary>Records that the checker typed <paramref name="guard"/> as a value guard, not a rule.</summary>
+    internal void NoteValueGuard(GuardExpr guard)
+    {
+        lock (_valueGuards)
+        {
+            _valueGuards.Add(guard);
+        }
+    }
+
+    /// <summary>
+    /// True when the checker typed this guard as a value guard: absent when its condition is false. False
+    /// for a rule (a plain Bool body) and for a guard the checker did not see.
+    /// </summary>
+    internal bool IsValueGuard(GuardExpr guard)
+    {
+        lock (_valueGuards)
+        {
+            return _valueGuards.Contains(guard);
+        }
+    }
+
     /// <summary>Records that <paramref name="node"/> resolved to a built-in numeric operation.</summary>
     internal void NoteNumericOperation(Expr node)
     {
@@ -132,6 +153,12 @@ public sealed class ModelIndex
     // check) need not re-derive it. Guarded by its own lock: validation may run on several threads.
     private readonly HashSet<Expr> _numericOperations = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<CallExpr, OperationCall.Resolved> _operationCalls = new(ReferenceEqualityComparer.Instance);
+
+    // `when` guards the checker typed as value guards: the body is not a plain Bool, so the guard is
+    // absent when its condition is false rather than the rule `!condition || body`. Only the checker
+    // has each guard's scope (let and lambda names) to type its body; the scenario interpreter, which
+    // has values but no types, reads the answer here.
+    private readonly HashSet<GuardExpr> _valueGuards = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<string> _idTypeNames = new(StringComparer.Ordinal);
 
     // Per-context resolution (R13.2/R13.3). _declaringContexts: a simple type name -> the

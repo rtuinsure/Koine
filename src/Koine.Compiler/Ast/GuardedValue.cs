@@ -26,6 +26,7 @@ internal static class GuardedValue
         {
             Found |= RoundingCall.IsWrittenAsRounding(n)
                 || BuiltinOps.IsNumericCallShape(n)
+                || index.TryGetOperationCall(n, out _)
                 || OperationCall.Resolve(n, index, context) is not null;
             base.VisitCall(n);
         }

@@ -222,6 +222,9 @@ These rules come from rework on this fork: each one names a mistake that a later
 - **No new warnings.** `RS0016` (a public member missing from `src/Koine.Compiler/PublicAPI.Unshipped.txt`)
   is only a warning here, so read the build output: a new public member goes into that file in the
   same change.
+- **Every change comes with tests, review fixes included.** A fix is not done until a test exercises
+  it; checking it by hand against the reviewer's model is not enough. A test that pinned the old
+  behaviour is rewritten to pin the new one, not deleted.
 - **Review the fix, not just the feature.** After fixing review findings, read the fix diff on its
   own before calling the work done. Fixes have introduced regressions here (a not-found fix that
   assumed every identity has `.Value`).

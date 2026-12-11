@@ -273,12 +273,11 @@ public sealed class TypeResolver
 
         protected override KoineType VisitGuard(GuardExpr n)
         {
-            // A guarded value is absent when its condition is false. Arithmetic over the optional it
-            // guards is typed optional already; an operation that yields a present value is not, so the
-            // value guarded around one is made optional here. A Bool is the rule form and stays a Bool.
+            // A guarded value is absent when its condition is false, whatever its body: `x when flag`
+            // is as optional as `x.abs when flag`. A Bool is the rule form (`!condition || body`) and
+            // stays a Bool.
             KoineType body = Visit(n.Body);
             return body is not ErrorType && !IsBoolType(body)
-                   && GuardedValue.TakesAnOperandPresent(n.Body, Index, _owner.Context)
                 ? body.WithOptional(true)
                 : body;
         }
@@ -437,8 +436,16 @@ public sealed class TypeResolver
 
         protected override KoineType VisitCall(CallExpr n)
         {
-            // `Rates.commission(gross, rate)`: the type the operation returns. A name bound in scope is
-            // a value, never a service.
+            // `Rates.commission(gross, rate)`: the type the operation returns. The checker's resolution
+            // comes first: an expression emitted outside its service's context (a shared-kernel type,
+            // another context's request validator) must not be resolved again by name there, where the
+            // service may be missing or another context's service may have the same name.
+            if (Index.TryGetOperationCall(n, out OperationCall.Resolved noted))
+            {
+                return KoineType.From(noted.Operation.ReturnType, Index);
+            }
+
+            // Not checked yet: resolve it here. A name bound in scope is a value, never a service.
             if (n.Target is IdentifierExpr serviceName
                 && !_scope.Contains(serviceName.Name)
                 && OperationCall.Resolve(n, Index, _owner.Context) is { } called)

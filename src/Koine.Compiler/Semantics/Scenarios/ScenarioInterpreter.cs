@@ -999,12 +999,46 @@ internal sealed class ScenarioInterpreter
             }
         }
 
+        /// <summary>
+        /// Whether <paramref name="n"/> is a value guard rather than a rule. The checker's record comes
+        /// first. A model that was not validated has none, so the body is typed here, from the entity's
+        /// members and the kind of each value in scope; a body whose type is not known stays a rule.
+        /// </summary>
+        private bool IsValueGuard(GuardExpr n)
+        {
+            if (_owner._index.IsValueGuard(n))
+            {
+                return true;
+            }
+
+            ModelIndex index = _owner._index;
+            TypeScope scope = _owner._entity is { } entity ? TypeScope.FromMembers(entity.Members, index) : new TypeScope([]);
+            foreach (var (name, value) in _env)
+            {
+                TypeRef? kind = value switch
+                {
+                    ScenarioValue.Num num => new TypeRef(num.IsInteger ? "Int" : "Decimal"),
+                    ScenarioValue.Bool => new TypeRef("Bool"),
+                    ScenarioValue.Text => new TypeRef("String"),
+                    _ => null,
+                };
+                if (kind is not null)
+                {
+                    scope = scope.WithRef(name, kind, index);
+                }
+            }
+
+            return new TypeResolver(index, _owner._entityContext).Infer(n.Body, scope) is { } type
+                && type is not { Name: "Bool", IsOptional: false };
+        }
+
         protected override ScenarioValue VisitGuard(GuardExpr n) =>
-            // `Body when Condition` means: when the condition holds, the body must hold —
-            // i.e. `!Condition || Body`. Vacuously satisfied when the condition is false.
+            // `Body when Condition` with a Bool body is a rule: `!Condition || Body`, vacuously
+            // satisfied when the condition is false. With any other body it is a value guard, absent
+            // when the condition is false, as the generated C# has it. The checker recorded which.
             AsBool(Visit(n.Condition)) switch
             {
-                false => new ScenarioValue.Bool(true),
+                false => IsValueGuard(n) ? new ScenarioValue.Absent() : new ScenarioValue.Bool(true),
                 true => Visit(n.Body),
                 _ => new ScenarioValue.Unknown("indeterminate guard condition")
             };
