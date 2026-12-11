@@ -538,7 +538,9 @@ public async Task HandleAsync(OrderPlaceRequest request, CancellationToken ct = 
 contexts whose roots publish. With `--layers infrastructure`, the EF Core `UnitOfWork` turns each
 enqueued event into an `OutboxMessage` row inside `SaveChangesAsync`, so the outbox is written in
 the **same transaction** as the aggregate change — an event can never be lost on commit — and the
-generated `IntegrationEventDispatcher` drains those rows afterwards.
+generated `IntegrationEventDispatcher` drains those rows afterwards. It delivers each event in a
+dependency-injection scope of its own, so a subscriber that runs a generated command handler gets
+its own unit of work (a unit of work serves one command; see the CLI guide's infrastructure section).
 
 The other targets follow the same shape: TypeScript, Python, PHP, Rust, Java and Kotlin each
 record the published event into a second, integration-event collection on the root, distinct from

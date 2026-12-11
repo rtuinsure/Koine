@@ -12,10 +12,14 @@ namespace Koine.Compiler.Tests;
 /// command failed, a LATER, unrelated save in the same scope used to write the first command's
 /// aggregate change and its outbox row anyway.
 /// <para>These tests run the emitted Domain + Application + Infrastructure layers against a real
-/// (SQLite in-memory) database through the emitted DI extensions, exactly as a consumer would: one
-/// scope handles two commands, the first one's save is made to fail, the second succeeds, and the
-/// database is then read back from a fresh scope. Every save shape the emitter writes is covered —
-/// the plain one, the outbox-flushing one, and the two concurrency-mapping ones.</para>
+/// (SQLite in-memory) database through the emitted DI extensions, exactly as a consumer would: in
+/// one scope a command's save is made to fail, more work is then saved through the same unit of work,
+/// and the database is read back from a fresh scope. Every save shape the emitter writes is covered —
+/// the plain one, the outbox-flushing one, and the two concurrency-mapping ones.
+/// <para>The later work goes through <c>IUnitOfWork</c> directly, as hand-written code would: a second
+/// generated handler in the same scope is refused (one unit of work per scope, ADR 0036, covered by
+/// <see cref="R18CSharpOneUnitOfWorkPerScopeTests"/>), which makes this clean-up the second line of
+/// defence rather than the only one.</para></para>
 /// </summary>
 public class R18CSharpInfrastructureFailedSaveTests
 {
@@ -71,8 +75,8 @@ public class R18CSharpInfrastructureFailedSaveTests
         {
             /// <summary>
             /// Opens order A in its own scope. Then, in ONE scope: command 1 places A and its save fails in
-            /// the given <paramref name="mode"/>; afterwards either an unrelated command 2 opens order B
-            /// and saves successfully (<paramref name="saveAgain"/> false), or A is loaded again and the
+            /// the given <paramref name="mode"/>; afterwards either an unrelated order B is added and saved
+            /// through the unit of work (<paramref name="saveAgain"/> false), or A is loaded again and the
             /// unit of work is simply saved a second time (<paramref name="saveAgain"/> true). The
             /// database is then read back through a fresh scope.
             /// </summary>
@@ -123,9 +127,12 @@ public class R18CSharpInfrastructureFailedSaveTests
                     }
                     else
                     {
-                        // Command 2, same scope: open an unrelated order B. Its save succeeds.
-                        await scope.ServiceProvider.GetRequiredService<OrderOpenHandler>()
-                            .HandleAsync(new OrderOpenRequest(Total: 20m));
+                        // More work in the same scope: an unrelated order B is added and saved through
+                        // the unit of work itself. A second generated HANDLER would be refused here
+                        // (one unit of work per scope, ADR 0036), but hand-written code that holds the
+                        // unit of work can still save again, and that save must write only its own work.
+                        await unitOfWork.Orders.AddAsync(Order.Open(20m));
+                        await unitOfWork.SaveChangesAsync();
                     }
                 }
 
@@ -302,7 +309,7 @@ public class R18CSharpInfrastructureFailedSaveTests
         // Command 1 really did fail, the way this row arranged.
         outcome.Failure.ShouldContain(expectedFailure);
 
-        // Command 2 saved its own work…
+        // The later save wrote its own work…
         outcome.Orders.ShouldBe(2);
 
         // …and none of command 1's: order A was never placed, and no event was put in the outbox.
@@ -415,7 +422,7 @@ public class R18CSharpInfrastructureFailedSaveTests
             /// event), place B (commits, records one). Returns command 1's failure and which orders'
             /// OrderPlaced events reached the dispatcher, in order.
             /// </summary>
-            public static async Task<(string Failure, string Dispatched)> RunAsync()
+            public static async Task<(string Failure, string Dispatched, int StillParked)> RunAsync()
             {
                 using var connection = new SqliteConnection("DataSource=:memory:");
                 connection.Open();
@@ -436,6 +443,7 @@ public class R18CSharpInfrastructureFailedSaveTests
                 }
 
                 var failure = "command 1 did not fail";
+                var stillParked = -1;
                 using (var scope = provider.CreateScope())
                 {
                     failNextSave.Armed = true;
@@ -448,13 +456,27 @@ public class R18CSharpInfrastructureFailedSaveTests
                         failure = ex.GetType().Name + ": " + ex.Message;
                     }
 
-                    var orderB = (await Send<OrderOpenRequest, Order>(scope.ServiceProvider, new OrderOpenRequest(Total: 20m))).Id;
+                    // Whatever the failed commit left parked is what the next commit in this scope
+                    // would dispatch. (A second generated handler is refused in the same scope, ADR
+                    // 0036, so the accumulator is read directly.)
+                    stillParked = scope.ServiceProvider.GetRequiredService<Koine.Runtime.IDomainEventAccumulator>().Drain().Count;
+                }
+
+                // Each later command in a scope of its own, as the rule asks.
+                OrderId orderB;
+                using (var scope = provider.CreateScope())
+                {
+                    orderB = (await Send<OrderOpenRequest, Order>(scope.ServiceProvider, new OrderOpenRequest(Total: 20m))).Id;
+                }
+
+                using (var scope = provider.CreateScope())
+                {
                     await Send<OrderPlaceRequest, MediatR.Unit>(scope.ServiceProvider, new OrderPlaceRequest(Id: orderB));
                 }
 
                 var dispatched = dispatcher.Dispatched
                     .Select(e => e is OrderPlaced placed ? "OrderPlaced(" + (placed.OrderId == orderA ? "A" : "B") + ")" : e.GetType().Name);
-                return (failure, string.Join(",", dispatched));
+                return (failure, string.Join(",", dispatched), stillParked);
             }
 
             private static Task<TResponse> Send<TRequest, TResponse>(IServiceProvider scope, TRequest request)
@@ -474,7 +496,7 @@ public class R18CSharpInfrastructureFailedSaveTests
     {
         // In MediatR mode the handler parks its domain events in a SCOPED accumulator and the
         // TransactionBehavior dispatches them after the commit. When the commit fails they must be
-        // dropped there and then: left parked, the next request in the same scope would dispatch them
+        // dropped there and then: left parked, the next commit in the same scope would dispatch them
         // after ITS commit, announcing a change that was never saved.
         var options = new CSharpEmitterOptions(
             new Dictionary<string, string>(StringComparer.Ordinal),
@@ -492,9 +514,12 @@ public class R18CSharpInfrastructureFailedSaveTests
 
         var run = assembly.GetTypes().Single(t => t.Name == "FailedCommitDriver")
             .GetMethod("RunAsync", BindingFlags.Public | BindingFlags.Static)!;
-        var (failure, dispatched) = await (Task<(string, string)>)run.Invoke(null, null)!;
+        var (failure, dispatched, stillParked) = await (Task<(string, string, int)>)run.Invoke(null, null)!;
 
         failure.ShouldBe("TimeoutException: simulated database timeout");
+
+        // Nothing is left parked in the failed commit's scope.
+        stillParked.ShouldBe(0);
 
         // Only B's placement committed, so only B's event may be dispatched — never A's.
         dispatched.ShouldBe("OrderPlaced(B)");

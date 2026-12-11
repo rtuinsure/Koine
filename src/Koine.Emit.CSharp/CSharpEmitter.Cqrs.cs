@@ -50,6 +50,17 @@ public sealed partial class CSharpEmitter
             sb.Append(Indent).Append("void Enqueue(IIntegrationEvent integrationEvent);\n\n");
         }
 
+        // One unit of work per scope (ADR 0036). Every generated command handler announces itself
+        // here before it loads anything. A default body keeps a hand-written IUnitOfWork compiling;
+        // the generated EF Core UnitOfWork overrides it and refuses a second command.
+        sb.Append(Indent).Append("/// <summary>\n");
+        sb.Append(Indent).Append("/// Called by a command handler before it does anything else. A unit of work serves ONE command:\n");
+        sb.Append(Indent).Append("/// an implementation that shares state between commands (the generated one does) refuses a\n");
+        sb.Append(Indent).Append("/// second call, so a command can never save what another left behind.\n");
+        sb.Append(Indent).Append("/// Create a new scope for each command. The default does nothing.\n");
+        sb.Append(Indent).Append("/// </summary>\n");
+        sb.Append(Indent).Append("void BeginCommand(string command) { }\n\n");
+
         sb.Append(Indent).Append("Task<int> SaveChangesAsync(CancellationToken ct = default);\n");
         sb.Append("}\n");
         return new EmittedFile(PathFor(emit, ns, KindFolder.Abstractions, "IUnitOfWork.cs"), Assemble(emit, ns, sb.ToString(), usesLinq: false));

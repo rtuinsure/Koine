@@ -193,6 +193,7 @@ public sealed partial class CSharpEmitter
 
         sb.Append(Indent).Append(HandlerSignature(requestType, effectiveResult)).Append('\n');
         sb.Append(Indent).Append("{\n");
+        WriteBeginCommand(sb, handlerType);
         sb.Append(Indent).Append(Indent).Append("var aggregate = await _unitOfWork.").Append(plural)
           .Append(".GetByIdAsync(request.").Append(idProp).Append(", ").Append(CtArg()).Append(")");
         if (nullableNotFound || resultNotFound)
@@ -279,6 +280,7 @@ public sealed partial class CSharpEmitter
 
         sb.Append(Indent).Append(HandlerSignature(requestType, root.Name)).Append('\n');
         sb.Append(Indent).Append("{\n");
+        WriteBeginCommand(sb, handlerType);
         sb.Append(Indent).Append(Indent).Append("var aggregate = ").Append(root.Name).Append('.').Append(method)
           .Append('(').Append(args).Append(");\n");
         sb.Append(Indent).Append(Indent).Append("await _unitOfWork.").Append(plural)
@@ -441,6 +443,14 @@ public sealed partial class CSharpEmitter
         var ctParam = _options.ApplicationMediatr ? "CancellationToken cancellationToken" : "CancellationToken ct = default";
         return $"public async {ret} {name}({requestType} request, {ctParam})";
     }
+
+    /// <summary>
+    /// Writes the handler's first statement: it announces itself to the unit of work (ADR 0036). The
+    /// generated EF Core unit of work refuses a second command in the same scope, because its
+    /// DbContext would let that command save what the first one left tracked.
+    /// </summary>
+    private static void WriteBeginCommand(StringBuilder sb, string handlerType) =>
+        sb.Append(Indent).Append(Indent).Append("_unitOfWork.BeginCommand(nameof(").Append(handlerType).Append("));\n");
 
     /// <summary>Plain handlers commit the unit of work; MediatR handlers defer the commit to the transaction behavior.</summary>
     private void WriteCommit(StringBuilder sb)

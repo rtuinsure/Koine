@@ -303,7 +303,11 @@ public class R18CSharpInfrastructureTests
         var dispatcher = File(files, "Sales/Infrastructure/IntegrationEventDispatcher.cs").Contents;
         dispatcher.ShouldContain("public sealed class IntegrationEventDispatcher");
         dispatcher.ShouldContain(".Where(m => m.ProcessedOn == null)");
-        dispatcher.ShouldContain("await _handler.HandleAsync(integrationEvent, ct);");
+        // Each event is delivered in a scope of its own (ADR 0036), so a subscriber that runs a
+        // command gets its own unit of work and the dispatcher's save cannot write its leftovers.
+        dispatcher.ShouldContain("await using (var delivery = _scopes.CreateAsyncScope())");
+        dispatcher.ShouldContain("var handler = delivery.ServiceProvider.GetRequiredService<IIntegrationEventHandler>();");
+        dispatcher.ShouldContain("await handler.HandleAsync(integrationEvent, ct);");
     }
 
     [Fact]

@@ -17,7 +17,7 @@ namespace Koine.Compiler;
 public sealed partial class CSharpEmitter
 {
     /// <summary>The EF Core namespace the dispatcher's outbox query needs.</summary>
-    private static readonly string[] DispatcherUsings = { "Microsoft.EntityFrameworkCore" };
+    private static readonly string[] DispatcherUsings = { "Microsoft.EntityFrameworkCore", "Microsoft.Extensions.DependencyInjection" };
 
     /// <summary>The serialization namespace the outbox message needs.</summary>
     private static readonly string[] OutboxMessageUsings = { "System.Text.Json" };
@@ -85,15 +85,15 @@ public sealed partial class CSharpEmitter
         var sb = new StringBuilder();
         var dbContext = context + "DbContext";
 
-        WriteXmlDoc(sb, $"Drains the {context} outbox and delivers each integration event in order.", "");
+        WriteXmlDoc(sb, $"Drains the {context} outbox and delivers each integration event in order, each in a scope of its own.", "");
         sb.Append("public sealed class IntegrationEventDispatcher\n{\n");
         sb.Append(Indent).Append("private readonly ").Append(dbContext).Append(" _context;\n");
-        sb.Append(Indent).Append("private readonly IIntegrationEventHandler _handler;\n\n");
+        sb.Append(Indent).Append("private readonly IServiceScopeFactory _scopes;\n\n");
 
-        sb.Append(Indent).Append("public IntegrationEventDispatcher(").Append(dbContext).Append(" context, IIntegrationEventHandler handler)\n");
+        sb.Append(Indent).Append("public IntegrationEventDispatcher(").Append(dbContext).Append(" context, IServiceScopeFactory scopes)\n");
         sb.Append(Indent).Append("{\n");
         sb.Append(Indent).Append(Indent).Append("_context = context;\n");
-        sb.Append(Indent).Append(Indent).Append("_handler = handler;\n");
+        sb.Append(Indent).Append(Indent).Append("_scopes = scopes;\n");
         sb.Append(Indent).Append("}\n\n");
 
         sb.Append(Indent).Append("public async Task DispatchPendingAsync(CancellationToken ct = default)\n");
@@ -112,7 +112,15 @@ public sealed partial class CSharpEmitter
         sb.Append(Indent).Append(Indent).Append(Indent).Append("{\n");
         sb.Append(Indent).Append(Indent).Append(Indent).Append(Indent).Append("continue;\n");
         sb.Append(Indent).Append(Indent).Append(Indent).Append("}\n\n");
-        sb.Append(Indent).Append(Indent).Append(Indent).Append("await _handler.HandleAsync(integrationEvent, ct);\n");
+        // One unit of work per scope (ADR 0036): each event is delivered in a scope of its own, so
+        // a subscriber that runs a command gets a fresh DbContext and unit of work. This class's own
+        // context tracks only the outbox rows, so its save below cannot write a subscriber's leftovers.
+        sb.Append(Indent).Append(Indent).Append(Indent).Append("await using (var delivery = _scopes.CreateAsyncScope())\n");
+        sb.Append(Indent).Append(Indent).Append(Indent).Append("{\n");
+        sb.Append(Indent).Append(Indent).Append(Indent).Append(Indent)
+          .Append("var handler = delivery.ServiceProvider.GetRequiredService<IIntegrationEventHandler>();\n");
+        sb.Append(Indent).Append(Indent).Append(Indent).Append(Indent).Append("await handler.HandleAsync(integrationEvent, ct);\n");
+        sb.Append(Indent).Append(Indent).Append(Indent).Append("}\n\n");
         sb.Append(Indent).Append(Indent).Append(Indent).Append("message.ProcessedOn = DateTimeOffset.UtcNow;\n");
         sb.Append(Indent).Append(Indent).Append("}\n\n");
         sb.Append(Indent).Append(Indent).Append("await _context.SaveChangesAsync(ct);\n");

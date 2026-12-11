@@ -180,6 +180,9 @@ public sealed partial class CSharpEmitter
             sb.Append(Indent).Append("private readonly List<IIntegrationEvent> _outbox = new();\n");
         }
 
+        // The command this unit of work is serving, once one has begun (ADR 0036).
+        sb.Append(Indent).Append("private string? _command;\n");
+
         sb.Append('\n');
 
         // Constructor: the DbContext plus a repository per aggregate (injected, so a test can swap them).
@@ -215,6 +218,22 @@ public sealed partial class CSharpEmitter
             sb.Append(Indent).Append("public void Enqueue(IIntegrationEvent integrationEvent)\n");
             sb.Append(Indent).Append(Indent).Append("=> _outbox.Add(integrationEvent);\n\n");
         }
+
+        // One unit of work per scope (ADR 0036): the DbContext behind this class is shared by every
+        // command in the scope, so whatever one command left tracked (a change it was refused after
+        // making, say) would be written by the next command's save. Refuse the second command instead.
+        sb.Append(Indent).Append("public void BeginCommand(string command)\n");
+        sb.Append(Indent).Append("{\n");
+        sb.Append(Indent).Append(Indent).Append("if (_command is not null)\n");
+        sb.Append(Indent).Append(Indent).Append("{\n");
+        sb.Append(Indent).Append(Indent).Append(Indent).Append("throw new System.InvalidOperationException(\n");
+        sb.Append(Indent).Append(Indent).Append(Indent).Append(Indent)
+          .Append("$\"This unit of work already served '{_command}', so it cannot serve '{command}'. \" +\n");
+        sb.Append(Indent).Append(Indent).Append(Indent).Append(Indent)
+          .Append("\"A unit of work serves one command: create a new scope for each command.\");\n");
+        sb.Append(Indent).Append(Indent).Append("}\n\n");
+        sb.Append(Indent).Append(Indent).Append("_command = command;\n");
+        sb.Append(Indent).Append("}\n\n");
 
         WriteUnitOfWorkSave(sb, hasVersioned, publishesEvents);
 

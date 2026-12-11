@@ -138,6 +138,14 @@ public interface IUnitOfWork
 {
     IOrderRepository Orders { get; }
 
+    /// <summary>
+    /// Called by a command handler before it does anything else. A unit of work serves ONE command:
+    /// an implementation that shares state between commands (the generated one does) refuses a
+    /// second call, so a command can never save what another left behind.
+    /// Create a new scope for each command. The default does nothing.
+    /// </summary>
+    void BeginCommand(string command) { }
+
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 }
 
