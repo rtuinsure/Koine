@@ -379,7 +379,9 @@ public class NumericOperationTests
     [Fact]
     public void A_clamp_on_a_type_with_no_such_spec_is_still_refused()
     {
-        var withoutSpec = SpecNamedClamp.Replace("  spec clamp on Order = total > 1000\n", string.Empty, StringComparison.Ordinal);
+        // The declaration's text alone, without its line end: this file may be checked out with either.
+        var withoutSpec = SpecNamedClamp.Replace("spec clamp on Order = total > 1000", string.Empty, StringComparison.Ordinal);
+        withoutSpec.ShouldNotBe(SpecNamedClamp);
 
         new KoineCompiler().Compile(withoutSpec, new CSharpEmitter()).Diagnostics
             .Where(d => d.Severity == DiagnosticSeverity.Error)
