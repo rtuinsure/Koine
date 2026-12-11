@@ -44,6 +44,7 @@ the codebase survives long after the conversation or PR that produced it.
 | [0032](0032-template-pack-emit-targets.md) | Template-pack emit targets render through a minimal in-house template engine | Proposed |
 | [0033](0033-emitters-declare-the-constructs-they-cannot-emit.md) | Emitters declare the constructs they cannot emit, and the compiler warns on each use | Proposed |
 | [0034](0034-extension-registry-backend.md) | Published extensions live in a bespoke Git-hosted index served from raw.githubusercontent.com | Proposed |
+| [0035](0035-conditional-assignment-is-refused-by-targets-that-lack-it.md) | A `when` on a command assignment is a conditional assignment, staged target by target behind a refusal | Proposed |
 
 ## When to write one
 

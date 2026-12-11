@@ -150,6 +150,11 @@ internal static class EntityBehaviorValidator
                         else
                         {
                             var errorsBefore = diagnostics.Count;
+                            if (tr.GetCondition() is { } condition)
+                            {
+                                checker.CheckAssignmentCondition(condition, tr.Field, scope);
+                            }
+
                             checker.CheckTransitionValue(tr.Value, target.Type, tr.Field, scope);
                             CheckTransitionReachable(entity, tr, target, index, resolver, diagnostics);
 
@@ -158,7 +163,9 @@ internal static class EntityBehaviorValidator
                             // payload of THIS body non-optional (nothing leaks to invariants, derived
                             // members, other commands or factories; the body is a flat statement list, no
                             // branches). Emitters unwrap exactly that shape via NarrowedOptional.
+                            // A conditional transition may not run, so it proves nothing about the member.
                             if (diagnostics.Count == errorsBefore
+                                && tr.GetCondition() is null
                                 && target.Type.IsOptional
                                 && checker.EffectiveType(tr.Value, scope) is { IsOptional: false }
                                 && !cmd.Parameters.Any(p => p.Name == tr.Field))
@@ -403,7 +410,14 @@ internal static class EntityBehaviorValidator
                                     $"field '{init.Field}' is initialized more than once in factory '{factory.Name}'", init.Span));
                             }
 
-                            checker.CheckInitializationValue(init.Value, target.Type, init.Field, scope);
+                            if (init.Value is GuardExpr)
+                            {
+                                diagnostics.Add(GuardedAssignment(init.Field, init.Value, fallback: "<other value>"));
+                            }
+                            else
+                            {
+                                checker.CheckInitializationValue(init.Value, target.Type, init.Field, scope);
+                            }
                         }
                         break;
 
@@ -733,6 +747,18 @@ internal static class EntityBehaviorValidator
     /// only ever satisfy MORE readily, never wrongly deny — so it deliberately keeps the flat, 1-arg
     /// overload rather than threading context through it too.
     /// </remarks>
+    /// <summary>
+    /// A command's <c>field -&gt; value when condition</c> is a conditional assignment (the field keeps
+    /// its value when the condition fails). A factory's initialization has no earlier value to keep, so
+    /// the same guard there is refused rather than emitted as the rule form (<c>!condition || value</c>)
+    /// a guard is everywhere else.
+    /// </summary>
+    private static Diagnostic GuardedAssignment(string field, Expr value, string fallback) =>
+        Diagnostic.Error(DiagnosticCodes.GuardedAssignment,
+            $"cannot initialize '{field}' conditionally: a new aggregate has no earlier value to keep. " +
+            $"Write '{field} -> if <condition> then <value> else {fallback}'",
+            value.Span);
+
     private static void CheckTransitionReachable(
         EntityDecl entity, Transition tr, Member target, ModelIndex index, TypeResolver resolver, List<Diagnostic> diagnostics)
     {
@@ -751,7 +777,8 @@ internal static class EntityBehaviorValidator
             return;
         }
 
-        if (tr.Value is not IdentifierExpr stateRef)
+        // A conditional transition still names its target state, so it is checked like any other.
+        if (tr.GetAssigned() is not IdentifierExpr stateRef)
         {
             return; // dynamic target: only a runtime guard applies
         }

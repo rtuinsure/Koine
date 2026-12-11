@@ -114,6 +114,8 @@ public static class DiagnosticCodes
     public const string ResultWithoutReturnType = "KOI0506";
     public const string MissingCommandResult = "KOI0507";
     public const string CommandResultMismatch = "KOI0508";
+    public const string GuardedAssignment = "KOI0509";
+    public const string AssignmentConditionNotBoolean = "KOI0510";
 
     // ---- Domain events (KOI0600–0699) -------------------------------------
     public const string UnknownEvent = "KOI0601";
@@ -257,6 +259,7 @@ public static class DiagnosticCodes
     // Raised by KoineCompiler for the target being built, from the emitter's own
     // IEmitter.UnsupportedConstructs declaration (issue #2221, ADR 0033).
     public const string ConstructUnsupportedByTarget = "KOI1701";
+    public const string ConditionalAssignmentUnsupportedByTarget = "KOI1703";
 
     // ---- Extension manifests, koine-extension.json (KOI5000–5099) ---------
     // Raised by Extensions/ExtensionManifestValidator and ExtensionLoader (issue #1937), not by the
@@ -350,6 +353,8 @@ public static class DiagnosticCodes
             [AggregateSelectorOptional] = D(AggregateSelectorOptional, "A sum/min/max selector's inferred type is optional.", DiagnosticCategory.Optionality, DiagnosticSeverity.Error),
 
             // ---- Commands & transitions --------------------------------------
+            [GuardedAssignment] = D(GuardedAssignment, "An initialization in a factory body carries a 'when' guard. A new aggregate has no earlier value to keep, so the initialization cannot be conditional; write 'field -> if condition then value else other'.", DiagnosticCategory.Commands, DiagnosticSeverity.Error),
+            [AssignmentConditionNotBoolean] = D(AssignmentConditionNotBoolean, "The condition of a conditional assignment ('field -> value when condition') is not a Bool.", DiagnosticCategory.Commands, DiagnosticSeverity.Error),
             [InvalidTransitionTarget] = D(InvalidTransitionTarget, "A state transition targets something that is not a mutable field.", DiagnosticCategory.Commands, DiagnosticSeverity.Error),
             [TransitionTypeMismatch] = D(TransitionTypeMismatch, "A state transition assigns a value of an incompatible type.", DiagnosticCategory.Commands, DiagnosticSeverity.Error),
             [DuplicateCommand] = D(DuplicateCommand, "An entity declares the same command name more than once.", DiagnosticCategory.Commands, DiagnosticSeverity.Error),
@@ -498,6 +503,7 @@ public static class DiagnosticCodes
             [DivisionByConstantZero] = D(DivisionByConstantZero, "An expression outside a member's initializer (an invariant, a requires, an assignment, a spec, a lambda) divides a constant by a constant zero; C# refuses to compile it (CS0020) and no target can evaluate it.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
 
             // ---- Target capabilities -----------------------------------------
+            [ConditionalAssignmentUnsupportedByTarget] = D(ConditionalAssignmentUnsupportedByTarget, "The model assigns a field conditionally ('field -> value when condition') and the chosen target does not implement conditional assignment. Unlike a construct that is left out (KOI1701), the assignment would be emitted unconditionally, so the build is refused. Write 'field -> if condition then value else field', or build a target that implements it.", DiagnosticCategory.Targets, DiagnosticSeverity.Error),
             [ConstructUnsupportedByTarget] = D(ConstructUnsupportedByTarget, "The model uses a construct (or the build requests an option) that the chosen target cannot emit yet, so it is left out of the generated code; promote it to an error with --strict-target or diagnostics.KOI1701 = error.", DiagnosticCategory.Targets, DiagnosticSeverity.Warning),
 
             // ---- Extension manifests -----------------------------------------

@@ -12,6 +12,7 @@ public sealed partial class KotlinEmitter
     {
         EmitConstruct.ApiLayer,            // O04 #2214
         EmitConstruct.RealtimeLayer,       // O05 #2215
+        EmitConstruct.ConditionalAssignment, // T23
     }.ToFrozenSet();
 
     /// <inheritdoc />

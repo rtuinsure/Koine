@@ -1771,16 +1771,33 @@ public sealed partial class CSharpEmitter : IEmitter
             // A state machine on this field guards the (literal) target's reachability —
             // unless that guard reduces to a single source check a precondition already
             // enforces, in which case it would be a verbatim duplicate.
+            // A conditional transition (`field -> value when condition`) is written inside an `if`, with
+            // its state-machine guard: a transition that does not happen cannot be an illegal one.
+            var conditional = tr.GetCondition() is not null;
+            StringBuilder body = conditional ? new StringBuilder() : sb;
             if (expectedEnum is not null
                 && BuildStateMachineConditions(entity, tr, expectedEnum, translator, index, cmd.Parameters) is { } conds
                 && !(conds.Count == 1 && requiresConds.Contains(conds[0].Positive)))
             {
-                WriteStateMachineGuard(sb, entity, conds, tr.Field, ((IdentifierExpr)tr.Value).Name);
+                WriteStateMachineGuard(body, entity, conds, tr.Field, ((IdentifierExpr)tr.GetAssigned()).Name);
             }
 
-            var value = translator.TranslateTopLevel(tr.Value, CSharpExpressionTranslator.NameMode.Property, expectedEnum);
-            sb.Append(Indent).Append(Indent).Append(CSharpNaming.ToPascalCase(tr.Field))
+            var value = translator.TranslateTopLevel(tr.GetAssigned(), CSharpExpressionTranslator.NameMode.Property, expectedEnum);
+            body.Append(Indent).Append(Indent).Append(CSharpNaming.ToPascalCase(tr.Field))
               .Append(" = ").Append(value).Append(";\n");
+
+            if (conditional)
+            {
+                var condition = translator.TranslateTopLevel(tr.GetCondition()!, CSharpExpressionTranslator.NameMode.Property);
+                sb.Append(Indent).Append(Indent).Append("if (").Append(condition).Append(")\n");
+                sb.Append(Indent).Append(Indent).Append("{\n");
+                foreach (var line in body.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    sb.Append(Indent).Append(line).Append('\n');
+                }
+
+                sb.Append(Indent).Append(Indent).Append("}\n");
+            }
         }
 
         // Translate the result expression in the same scope as emit payloads (parameters
@@ -1885,7 +1902,7 @@ public sealed partial class CSharpEmitter : IEmitter
         CSharpExpressionTranslator translator, ModelIndex index, IReadOnlyList<Param> commandParams)
     {
         StatesDecl? states = entity.States.FirstOrDefault(s => s.Field == tr.Field);
-        if (states is null || tr.Value is not IdentifierExpr stateRef
+        if (states is null || tr.GetAssigned() is not IdentifierExpr stateRef
             || !index.EnumsDeclaring(stateRef.Name).Contains(enumType))
         {
             return null; // no state machine, or a dynamic (non-literal) target

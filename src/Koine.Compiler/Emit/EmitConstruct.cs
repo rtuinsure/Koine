@@ -56,6 +56,13 @@ public enum EmitConstruct
 
     /// <summary>The <c>--source-maps</c> debug info [O07].</summary>
     SourceMaps,
+
+    /// <summary>
+    /// A conditional assignment in a command body: <c>field -&gt; value when condition</c>. Unlike every
+    /// other construct, a target that lacks it cannot leave it out: it would assign unconditionally.
+    /// So a use of it on such a target is an ERROR (<c>KOI1703</c>), never the <c>KOI1701</c> warning.
+    /// </summary>
+    ConditionalAssignment,
 }
 
 /// <summary>Helpers for <see cref="EmitConstruct"/> declarations.</summary>

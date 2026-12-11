@@ -1199,6 +1199,12 @@ internal sealed class ScenarioExecutor
                         req.Message, ScenarioConditionRenderer.Render(req.Condition, _printers), CheckOutcome.Passed));
                     break;
 
+                // A conditional transition whose field is unchanged did not run (or assigned the value the
+                // field already had); either way there is no transition to report.
+                case Transition t when t.GetCondition() is not null
+                    && before.GetValueOrDefault(t.Field, "∅") == after.GetValueOrDefault(t.Field, "∅"):
+                    break;
+
                 case Transition t:
                     steps.Add(new ScenarioStep.Transition(
                         t.Field,
@@ -1491,6 +1497,10 @@ internal sealed class ScenarioExecutor
                     steps.Add(new ScenarioStep.Precondition(
                         rule, $"{t.Field} -> {t.Value.ToFullString().Trim()}", CheckOutcome.Failed));
                     return new ViolationWalk(steps, ViolationSource.StateMachine, mutated, t.Field);
+
+                case Transition t when t.GetCondition() is not null
+                    && before.GetValueOrDefault(t.Field, "∅") == after.GetValueOrDefault(t.Field, "∅"):
+                    break;
 
                 case Transition t:
                     steps.Add(new ScenarioStep.Transition(

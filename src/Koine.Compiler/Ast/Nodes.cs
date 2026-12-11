@@ -552,8 +552,22 @@ public abstract record CommandStmt : KoineNode;
 /// <summary>A precondition: <c>requires &lt;Condition&gt; "Message"</c>, checked before any mutation.</summary>
 public sealed record RequiresClause(Expr Condition, string? Message) : CommandStmt;
 
-/// <summary>A state transition: <c>Field -&gt; Value</c>, assigning a new value to a mutable field.</summary>
-public sealed record Transition(string Field, Expr Value) : CommandStmt;
+/// <summary>
+/// A state transition: <c>Field -&gt; Value</c>, assigning a new value to a mutable field. Written
+/// <c>Field -&gt; Value when Condition</c> it is CONDITIONAL: the field is assigned only when the
+/// condition holds and keeps its value otherwise. The guard stays in <see cref="Value"/> as the
+/// <see cref="GuardExpr"/> the parser built, so printers and walkers need no second shape;
+/// <see cref="GetCondition"/> and <see cref="GetAssigned"/> take it apart for everything that runs or
+/// emits the assignment.
+/// </summary>
+public sealed record Transition(string Field, Expr Value) : CommandStmt
+{
+    /// <summary>The condition under which the field is assigned, or <c>null</c> when it always is.</summary>
+    public Expr? GetCondition() => (Value as GuardExpr)?.Condition;
+
+    /// <summary>The value that is assigned: <see cref="Value"/> without its guard.</summary>
+    public Expr GetAssigned() => Value is GuardExpr guard ? guard.Body : Value;
+}
 
 /// <summary>
 /// A factory field initialization: <c>Field &lt;- Value</c>, supplying a member's

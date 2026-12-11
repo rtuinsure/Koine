@@ -26,6 +26,7 @@ public class TargetCapabilityTests
         ["T15"] = [EmitConstruct.StateMachine],
         ["T17"] = [EmitConstruct.Specification],
         ["T18"] = [EmitConstruct.DomainService],
+        ["T23"] = [EmitConstruct.ConditionalAssignment],
         ["A02"] = [EmitConstruct.UseCase],
         ["A05"] = [EmitConstruct.Policy],
         ["A08"] = [EmitConstruct.Subscriber],
@@ -46,6 +47,12 @@ public class TargetCapabilityTests
         EmitConstruct.DomainService, EmitConstruct.UseCase, EmitConstruct.Policy, EmitConstruct.Subscriber,
         EmitConstruct.AclTranslator,
     ];
+
+    /// <summary>
+    /// Constructs a target cannot leave out, so a use of one is refused with its own error (ADR 0035)
+    /// instead of the <c>KOI1701</c> notice the two lists above are about.
+    /// </summary>
+    private static readonly EmitConstruct[] RefusedConstructs = [EmitConstruct.ConditionalAssignment];
 
     private static readonly EmitterRegistry Registry = new(BuiltInEmitterProviders.All);
 
@@ -218,9 +225,79 @@ public class TargetCapabilityTests
         var result = new KoineCompiler().Compile(
             [new SourceFile("c.koi", src)], emitter, DiagnosticFilterOptions.None, options);
 
-        var optionConstructs = Enum.GetValues<EmitConstruct>().Except(ModelConstructs);
+        var optionConstructs = Enum.GetValues<EmitConstruct>().Except(ModelConstructs).Except(RefusedConstructs);
         Koi1701(result).Select(d => Enum.Parse<EmitConstruct>(d.Properties!["construct"])).Order()
             .ShouldBe(emitter.UnsupportedConstructs.Intersect(optionConstructs).Order());
+    }
+
+    // ------------------------------------------------------------------
+    // Conditional assignment (ADR 0035): refused, never left out
+    // ------------------------------------------------------------------
+
+    private const string ConditionalAssignmentModel =
+        "context Billing {\n" +
+        "  aggregate Payments root Payment {\n" +
+        "    entity Payment identified by PaymentId {\n" +
+        "      amount: Decimal\n" +
+        "      flagged: Bool = false\n" +
+        "      command review(limit: Decimal) {\n" +
+        "        flagged -> true when amount > limit\n" +
+        "      }\n" +
+        "    }\n" +
+        "  }\n" +
+        "}\n";
+
+    private static List<Diagnostic> Koi1703(CompileResult result) =>
+        result.Diagnostics.Where(d => d.Code == DiagnosticCodes.ConditionalAssignmentUnsupportedByTarget).ToList();
+
+    [Theory]
+    [MemberData(nameof(Targets))]
+    public void A_conditional_assignment_is_emitted_or_refused_never_left_out(string target)
+    {
+        var emitter = Create(target);
+        var result = new KoineCompiler().Compile([new SourceFile("billing.koi", ConditionalAssignmentModel)], emitter);
+
+        if (emitter.UnsupportedConstructs.Contains(EmitConstruct.ConditionalAssignment))
+        {
+            // An error with no flag set: the target would assign unconditionally.
+            result.Success.ShouldBeFalse();
+            result.Files.ShouldBeEmpty();
+            Diagnostic refused = Koi1703(result).ShouldHaveSingleItem();
+            refused.Severity.ShouldBe(DiagnosticSeverity.Error);
+            (refused.Line, refused.Column).ShouldBe((7, 20));
+            refused.Message.ShouldContain($"'{target}'");
+            refused.Message.ShouldContain("flagged -> if <condition> then <value> else flagged");
+            refused.Properties!["construct"].ShouldBe(nameof(EmitConstruct.ConditionalAssignment));
+        }
+        else
+        {
+            result.Success.ShouldBeTrue(string.Join("\n", result.Diagnostics));
+            Koi1703(result).ShouldBeEmpty();
+        }
+
+        // Never the "left out of the generated code" notice.
+        Koi1701(result).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void The_refusal_follows_the_declared_capabilities_not_the_target_name()
+    {
+        var sources = new[] { new SourceFile("billing.koi", ConditionalAssignmentModel) };
+
+        Koi1703(new KoineCompiler().Compile(sources, new StubEmitter(EmitConstruct.ConditionalAssignment)))
+            .ShouldHaveSingleItem();
+        Koi1703(new KoineCompiler().Compile(sources, new StubEmitter())).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void An_unconditional_assignment_is_never_refused()
+    {
+        var src = ConditionalAssignmentModel.Replace("flagged -> true when amount > limit", "flagged -> amount > limit");
+
+        var result = new KoineCompiler().Compile(
+            [new SourceFile("billing.koi", src)], new StubEmitter(EmitConstruct.ConditionalAssignment));
+
+        result.Success.ShouldBeTrue();
     }
 
     [Fact]
