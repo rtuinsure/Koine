@@ -26,7 +26,40 @@ public static class BuiltinOps
     public static readonly IReadOnlySet<string> OptionalMemberOps =
         new HashSet<string>(StringComparer.Ordinal) { "isPresent", "isNone" };
 
+    /// <summary>
+    /// No-arg numeric operations on a single Int or Decimal value: <c>delta.abs</c>. The result has the
+    /// receiver's type.
+    /// </summary>
+    public static readonly IReadOnlySet<string> NumericMemberOps =
+        new HashSet<string>(StringComparer.Ordinal) { "abs" };
+
     // ---- Call ops (with parentheses) --------------------------------------
+
+    /// <summary>
+    /// Numeric operations on a single Int or Decimal value, taking plain (non-lambda) numeric
+    /// arguments: <c>a.min(b)</c>, <c>a.max(b)</c>, <c>x.clamp(low, high)</c>. The result is Decimal
+    /// when the receiver or any argument is, else Int. <c>min</c>/<c>max</c> share their names with the
+    /// collection aggregates (<see cref="CollectionAggregateOps"/>); the two are told apart by the
+    /// receiver's type and by the argument (a value here, a lambda there).
+    /// <para><c>x.clamp(low, high)</c> is defined as <c>low.max(x.min(high))</c>: it is total, and when
+    /// <c>low &gt; high</c> the result is <c>low</c>.</para>
+    /// </summary>
+    public static readonly IReadOnlySet<string> NumericCallOps =
+        new HashSet<string>(StringComparer.Ordinal) { "min", "max", "clamp" };
+
+    /// <summary>How many arguments a <see cref="NumericCallOps"/> operation takes.</summary>
+    public static int NumericCallArity(string name) => name == "clamp" ? 2 : 1;
+
+    /// <summary>True for the types the numeric operations apply to: <c>Int</c> and <c>Decimal</c>.</summary>
+    public static bool IsNumeric(string? typeName) => typeName is "Int" or "Decimal";
+
+    /// <summary>
+    /// True when <paramref name="call"/> is written as a numeric call (<c>a.min(b)</c>) rather than a
+    /// collection aggregate (<c>xs.min(x =&gt; …)</c>): a <see cref="NumericCallOps"/> name whose
+    /// arguments include no lambda. Whether the receiver really is numeric is the checker's question.
+    /// </summary>
+    public static bool IsNumericCallShape(CallExpr call) =>
+        NumericCallOps.Contains(call.Method) && call.Args is not [LambdaExpr];
 
     /// <summary>String operations taking a single string argument and returning Bool.</summary>
     public static readonly IReadOnlySet<string> StringCallOps =
@@ -63,14 +96,16 @@ public static class BuiltinOps
 
     /// <summary>True when <paramref name="name"/> is any known no-parens member op.</summary>
     public static bool IsMemberOp(string name) =>
-        StringMemberOps.Contains(name) || CollectionMemberOps.Contains(name) || OptionalMemberOps.Contains(name);
+        StringMemberOps.Contains(name) || CollectionMemberOps.Contains(name) || OptionalMemberOps.Contains(name)
+        || NumericMemberOps.Contains(name);
 
     /// <summary>True when <paramref name="name"/> is any known call (parens) op.</summary>
     public static bool IsCallOp(string name) =>
         StringCallOps.Contains(name)
         || CollectionPredicateOps.Contains(name)
         || CollectionAggregateOps.Contains(name)
-        || CollectionElementCallOps.Contains(name);
+        || CollectionElementCallOps.Contains(name)
+        || NumericCallOps.Contains(name);
 
     /// <summary>A call op whose single argument is a lambda selector/predicate.</summary>
     public static bool TakesLambda(string name) =>

@@ -89,6 +89,7 @@ public static class DiagnosticCodes
     public const string EntityOperandArithmetic = "KOI0220";
     public const string ValueObjectMulDivMismatch = "KOI0221";
     public const string UnaryOperandTypeMismatch = "KOI0222";
+    public const string NumericOperationOnNonNumeric = "KOI0223";
 
     // ---- Determinism / value rules (KOI0300–0399) -------------------------
     public const string NowAsStoredDefault = "KOI0301";
@@ -257,6 +258,7 @@ public static class DiagnosticCodes
     // Raised by KoineCompiler for the target being built, from the emitter's own
     // IEmitter.UnsupportedConstructs declaration (issue #2221, ADR 0033).
     public const string ConstructUnsupportedByTarget = "KOI1701";
+    public const string NumericOperationUnsupportedByTarget = "KOI1704";
 
     // ---- Extension manifests, koine-extension.json (KOI5000–5099) ---------
     // Raised by Extensions/ExtensionManifestValidator and ExtensionLoader (issue #1937), not by the
@@ -332,6 +334,7 @@ public static class DiagnosticCodes
             [ValueObjectTypeMismatch] = D(ValueObjectTypeMismatch, "A binary '+' or '-' combines two value-like operands (a quantity and a plain value object, or two plain value objects) of different declared types; a value object's '+'/'-' only ever accepts another instance of its OWN declared type — no target can emit an operator for mismatched operand types.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
             [EntityOperandArithmetic] = D(EntityOperandArithmetic, "A binary '+', '-', '*', or '/' has an entity- (or aggregate-)typed operand; entities never have a generated arithmetic operator, regardless of what the other operand is (another entity of the same or a different type, a value object, or a scalar) — no target can lower it.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
             [ValueObjectMulDivMismatch] = D(ValueObjectMulDivMismatch, "A binary '*' or '/' combines two value-like operands (two quantities, a quantity and a plain value object, or two plain value objects); no target ever generates a '*'/'/' operator between two value-like operands, even of the SAME declared type.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
+            [NumericOperationOnNonNumeric] = D(NumericOperationOnNonNumeric, "A numeric operation (abs, min, max or clamp) was applied to a receiver, or given an argument, that is not an Int or a Decimal.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
             [UnaryOperandTypeMismatch] = D(UnaryOperandTypeMismatch, "A unary '!' operand is not Bool, or a unary '-' operand is not Int/Decimal (optionally-wrapped in either case); no target has an operator for the actual operand type.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
 
             // ---- Determinism / value rules -----------------------------------
@@ -498,6 +501,7 @@ public static class DiagnosticCodes
             [DivisionByConstantZero] = D(DivisionByConstantZero, "An expression outside a member's initializer (an invariant, a requires, an assignment, a spec, a lambda) divides a constant by a constant zero; C# refuses to compile it (CS0020) and no target can evaluate it.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
 
             // ---- Target capabilities -----------------------------------------
+            [NumericOperationUnsupportedByTarget] = D(NumericOperationUnsupportedByTarget, "The model uses a numeric operation on a single value (abs, min, max or clamp) and the chosen target does not implement it yet. An expression cannot be left out of the generated code, so the build stops; see the target feature matrix.", DiagnosticCategory.Targets, DiagnosticSeverity.Error),
             [ConstructUnsupportedByTarget] = D(ConstructUnsupportedByTarget, "The model uses a construct (or the build requests an option) that the chosen target cannot emit yet, so it is left out of the generated code; promote it to an error with --strict-target or diagnostics.KOI1701 = error.", DiagnosticCategory.Targets, DiagnosticSeverity.Warning),
 
             // ---- Extension manifests -----------------------------------------

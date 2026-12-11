@@ -19,6 +19,9 @@ internal enum TokenKind
     /// <summary>A decimal literal — matched by the GBNF <c>decimal</c> terminal.</summary>
     Decimal,
 
+    /// <summary>A percent literal (<c>12%</c>, <c>17.5%</c>) — matched by the GBNF <c>percent</c> terminal.</summary>
+    Percent,
+
     /// <summary>A double-quoted string literal — matched by the GBNF <c>string</c> terminal.</summary>
     String,
 
@@ -83,6 +86,7 @@ internal static class KoineTokenizer
         KoineLexer.Identifier => TokenKind.Identifier,
         KoineLexer.IntLiteral => TokenKind.Int,
         KoineLexer.DecimalLiteral => TokenKind.Decimal,
+        KoineLexer.PercentLiteral => TokenKind.Percent,
         KoineLexer.StringLiteral => TokenKind.String,
         KoineLexer.Regex => TokenKind.Regex,
         _ => TokenKind.Exact,

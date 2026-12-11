@@ -123,6 +123,7 @@ raises `KOI0908` (`ReservedTypeName`).
 ```ebnf
 IntLiteral     : [0-9]+ ;
 DecimalLiteral : [0-9]+ '.' [0-9]+ ;
+PercentLiteral : [0-9]+ ( '.' [0-9]+ )? '%' ;
 StringLiteral  : '"' ( ~["\\] | '\\' . )* '"' ;
 BoolLiteral    : 'true' | 'false' ;
 Regex          : '/' ( ~[/\r\n\\] | '\\' . )* '/' ;   // only after `matches`
@@ -131,6 +132,9 @@ Regex          : '/' ( ~[/\r\n\\] | '\\' . )* '/' ;   // only after `matches`
 - **Integer** literals are one or more digits.
 - **Decimal** literals require digits on both sides of the dot (`0.9`, `10.0`) and carry **no
   suffix**; the C# emitter adds the `m` suffix when the target type is `Decimal`.
+- **Percent** literals are a number followed directly by `%` (`20%`, `17.5%`). One is a `Decimal`
+  a hundredth the size (`0.20`, `0.175`); `20 %`, with a space, is not a literal. There is no
+  remainder operator.
 - **String** literals are double-quoted and accept `\`-escapes.
 - **Boolean** literals are `true` and `false`.
 - **Regex** literals are written `/pattern/` and are only lexed after the `matches` keyword, which

@@ -312,7 +312,8 @@ primary        : literal
                | LPAREN expression RPAREN
                ;
 
-literal        : DecimalLiteral
+literal        : PercentLiteral
+               | DecimalLiteral
                | IntLiteral
                | StringLiteral
                | BoolLiteral

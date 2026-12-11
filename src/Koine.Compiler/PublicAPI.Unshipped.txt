@@ -2200,3 +2200,10 @@ Koine.Compiler.Extensions.RemoteExtensionCatalogue.RemoteExtensionCatalogue(Syst
 Koine.Compiler.Extensions.RemoteExtensionCatalogue.SearchAsync(string! query, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Koine.Compiler.Extensions.CatalogueEntry!>!>!
 Koine.Compiler.Extensions.RemoteExtensionCatalogue
 static readonly Koine.Compiler.Extensions.RemoteExtensionCatalogue.DefaultIndex -> System.Uri!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.NumericOperationOnNonNumeric = "KOI0223" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.NumericOperationUnsupportedByTarget = "KOI1704" -> string!
+static Koine.Compiler.Ast.BuiltinOps.IsNumeric(string? typeName) -> bool
+static Koine.Compiler.Ast.BuiltinOps.IsNumericCallShape(Koine.Compiler.Ast.CallExpr! call) -> bool
+static Koine.Compiler.Ast.BuiltinOps.NumericCallArity(string! name) -> int
+static readonly Koine.Compiler.Ast.BuiltinOps.NumericCallOps -> System.Collections.Generic.IReadOnlySet<string!>!
+static readonly Koine.Compiler.Ast.BuiltinOps.NumericMemberOps -> System.Collections.Generic.IReadOnlySet<string!>!

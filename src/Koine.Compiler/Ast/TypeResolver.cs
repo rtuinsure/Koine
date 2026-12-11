@@ -414,6 +414,12 @@ public sealed class TypeResolver
                 return Bool;
             }
 
+            // A numeric member op keeps its receiver's type: `delta.abs`.
+            if (BuiltinOps.NumericMemberOps.Contains(op) && IsNumericType(target))
+            {
+                return target;
+            }
+
             return ErrorType.Instance;
         }
 
@@ -428,6 +434,30 @@ public sealed class TypeResolver
             if (BuiltinOps.CollectionPredicateOps.Contains(op))
             {
                 return Bool; // all/any/none/distinctBy
+            }
+
+            // A numeric call on a single value: `a.min(b)`, `a.max(b)`, `x.clamp(low, high)`. Told apart
+            // from the collection aggregates of the same name by its plain (non-lambda) arguments and
+            // its numeric receiver. Int/Decimal promote exactly as arithmetic does.
+            if (BuiltinOps.IsNumericCallShape(n))
+            {
+                KoineType receiver = Visit(n.Target);
+                if (IsNumericType(receiver))
+                {
+                    KoineType result = receiver;
+                    foreach (Expr arg in n.Args)
+                    {
+                        KoineType argType = Visit(arg);
+                        if (!IsNumericType(argType))
+                        {
+                            return ErrorType.Instance;
+                        }
+
+                        result = WiderNumeric(result, argType);
+                    }
+
+                    return result.WithOptional(false);
+                }
             }
 
             if (BuiltinOps.CollectionAggregateOps.Contains(op))             // sum/min/max

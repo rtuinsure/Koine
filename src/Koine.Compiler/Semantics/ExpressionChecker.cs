@@ -1045,6 +1045,23 @@ internal sealed class ExpressionChecker
                 Report(DiagnosticCodes.CollectionOperationOnNonCollection, $"collection operation '{op}' cannot be applied to '{target.Name}'", ma);
             }
         }
+        else if (BuiltinOps.NumericMemberOps.Contains(op))
+        {
+            if (target is null)
+            {
+                return;
+            }
+
+            if (BuiltinOps.IsNumeric(target.Name))
+            {
+                _index.NoteNumericOperation(ma);
+            }
+            else
+            {
+                Report(DiagnosticCodes.NumericOperationOnNonNumeric,
+                    $"numeric operation '{op}' applies to an Int or a Decimal, not to '{target.Name}'", ma);
+            }
+        }
         else
         {
             // A plain field access. If the receiver is known we can be strict.
@@ -1104,6 +1121,29 @@ internal sealed class ExpressionChecker
         {
             Report(DiagnosticCodes.OptionalDereference,
                 $"optional value may be null; guard with isPresent or use '??' before '.{op}'", call);
+        }
+
+        // A numeric call on a single value (`a.min(b)`, `x.clamp(low, high)`). Only a receiver whose
+        // type is known takes this path: an unknown one is handled below exactly as before these
+        // operations existed. `min`/`max` are also collection aggregates, so a collection receiver or
+        // a lambda argument takes the aggregate path. A declared spec of the same name on the
+        // receiver's type wins over the built-in, so `order.clamp()` still calls `spec clamp on Order`.
+        if (BuiltinOps.NumericCallOps.Contains(op)
+            && target is not null
+            && (op == "clamp" || (!IsIterable(target) && call.Args is not [LambdaExpr]))
+            && (BuiltinOps.IsNumeric(target.Name) || !_index.TryGetSpec(target.Name, op, out _)))
+        {
+            CheckNumericCall(call, target, scope);
+            return;
+        }
+
+        // `x.abs()`: a numeric member op takes no parentheses, like `raw.trim`. Say so, rather than
+        // the bare "unknown operation" the fall-through would give.
+        if (BuiltinOps.NumericMemberOps.Contains(op) && target is not null && BuiltinOps.IsNumeric(target.Name))
+        {
+            Report(DiagnosticCodes.UnknownOperation,
+                $"numeric operation '{op}' takes no parentheses or arguments: write '.{op}'", call);
+            return;
         }
 
         if (BuiltinOps.TakesLambda(op))
@@ -1172,6 +1212,70 @@ internal sealed class ExpressionChecker
             {
                 Check(arg, scope);
             }
+        }
+    }
+
+    /// <summary>
+    /// A numeric call on a single value: <c>a.min(b)</c>, <c>a.max(b)</c>, <c>x.clamp(low, high)</c>.
+    /// The receiver and every argument must be a present Int or Decimal, and the argument count must
+    /// match. A call that passes is recorded on the index as a resolved numeric operation.
+    /// </summary>
+    private void CheckNumericCall(CallExpr call, TypeRef? target, TypeScope scope)
+    {
+        var op = call.Method;
+        var ok = true;
+
+        if (target is not null && !BuiltinOps.IsNumeric(target.Name))
+        {
+            Report(DiagnosticCodes.NumericOperationOnNonNumeric,
+                $"numeric operation '{op}' applies to an Int or a Decimal, not to '{target.Name}'", call);
+            ok = false;
+        }
+
+        var arity = BuiltinOps.NumericCallArity(op);
+        if (call.Args.Count != arity)
+        {
+            Report(DiagnosticCodes.OperationArgument,
+                op == "clamp"
+                    ? "operation 'clamp' expects two arguments: the low bound, then the high bound"
+                    : $"operation '{op}' expects a single argument",
+                call);
+            ok = false;
+        }
+
+        foreach (Expr arg in call.Args)
+        {
+            if (arg is LambdaExpr)
+            {
+                Report(DiagnosticCodes.OperationArgument, $"numeric operation '{op}' takes a value, not a lambda", arg);
+                ok = false;
+                continue;
+            }
+
+            Check(arg, scope);
+            TypeRef? argType = _resolver.Infer(arg, scope);
+            if (argType is null)
+            {
+                continue;
+            }
+
+            if (!BuiltinOps.IsNumeric(argType.Name))
+            {
+                Report(DiagnosticCodes.NumericOperationOnNonNumeric,
+                    $"an argument of numeric operation '{op}' must be an Int or a Decimal, not '{argType.Name}'", arg);
+                ok = false;
+            }
+            else if (IsUnguardedOptional(arg, argType, scope))
+            {
+                Report(DiagnosticCodes.OptionalDereference,
+                    $"optional value may be null; guard with isPresent or use '??' before passing it to '{op}'", arg);
+                ok = false;
+            }
+        }
+
+        if (ok && target is not null)
+        {
+            _index.NoteNumericOperation(call);
         }
     }
 

@@ -1654,6 +1654,22 @@ public sealed class KoineModelBuilderVisitor : KoineParserBaseVisitor<object?>
         return BuildExpression(ctx.expression());
     }
 
+    /// <summary>
+    /// The Decimal literal text for a percent literal: the digits with the point moved two places
+    /// left, exactly (<c>20%</c> → <c>0.20</c>, <c>17.5%</c> → <c>0.175</c>, <c>150%</c> → <c>1.50</c>).
+    /// Done on the digits, never through a floating-point value.
+    /// </summary>
+    internal static string PercentToDecimal(string percentText)
+    {
+        var number = percentText.TrimEnd('%');
+        var point = number.IndexOf('.', StringComparison.Ordinal);
+        var whole = point < 0 ? number : number[..point];
+        var fraction = point < 0 ? string.Empty : number[(point + 1)..];
+        whole = whole.PadLeft(3, '0');
+        var integerPart = whole[..^2].TrimStart('0');
+        return (integerPart.Length == 0 ? "0" : integerPart) + "." + whole[^2..] + fraction;
+    }
+
     private Expr BuildLiteral(KoineParser.LiteralContext ctx)
     {
         // The literal rule wraps exactly one terminal, so the rule's text IS the token's text; compute
@@ -1664,6 +1680,9 @@ public sealed class KoineModelBuilderVisitor : KoineParserBaseVisitor<object?>
         // literal carries the inner content unescaped, with no surrounding quotes.
         (LiteralKind kind, string value) = ctx switch
         {
+            // `20%` is the Decimal `0.20`: the typed value is the hundredth, the verbatim `20%` stays
+            // as the leaf text below, so no later stage or target needs to know the spelling existed.
+            _ when ctx.PercentLiteral() is not null => (LiteralKind.Decimal, PercentToDecimal(text)),
             _ when ctx.IntLiteral() is not null => (LiteralKind.Int, text),
             _ when ctx.DecimalLiteral() is not null => (LiteralKind.Decimal, text),
             _ when ctx.BoolLiteral() is not null => (LiteralKind.Bool, text),

@@ -132,6 +132,9 @@ NOT : '!' ;
 
 // ---- Literals & identifiers -----------------------------------------------
 
+// A rate written as a percentage: `20%`, `17.5%`. It is a Decimal literal one hundredth the size
+// (`0.20`, `0.175`); the `%` must touch the number.
+PercentLiteral : [0-9]+ ( '.' [0-9]+ )? '%' ;
 DecimalLiteral : [0-9]+ '.' [0-9]+ ;
 IntLiteral     : [0-9]+ ;
 StringLiteral  : '"' ( ~["\\] | '\\' . )* '"' ;

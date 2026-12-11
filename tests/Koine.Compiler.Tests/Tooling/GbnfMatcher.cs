@@ -198,6 +198,8 @@ internal static class GbnfMatcher
                     return Terminal(pos, TokenKind.Int);
                 case "decimal":
                     return Terminal(pos, TokenKind.Decimal);
+                case "percent":
+                    return Terminal(pos, TokenKind.Percent);
                 case "string":
                     return Terminal(pos, TokenKind.String);
                 case "regex":
@@ -245,7 +247,7 @@ internal static class GbnfMatcher
                 : throw new InvalidOperationException($"GBNF references undefined rule '{name}'");
 
         private static readonly HashSet<string> CharClassTerminals =
-            new() { "ident", "int", "decimal", "string", "regex", "ws", "req_ws" };
+            new() { "ident", "int", "decimal", "percent", "string", "regex", "ws", "req_ws" };
 
         public static GbnfGrammar Parse(string gbnf)
         {

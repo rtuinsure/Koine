@@ -44,6 +44,11 @@ the codebase survives long after the conversation or PR that produced it.
 | [0032](0032-template-pack-emit-targets.md) | Template-pack emit targets render through a minimal in-house template engine | Proposed |
 | [0033](0033-emitters-declare-the-constructs-they-cannot-emit.md) | Emitters declare the constructs they cannot emit, and the compiler warns on each use | Proposed |
 | [0034](0034-extension-registry-backend.md) | Published extensions live in a bespoke Git-hosted index served from raw.githubusercontent.com | Proposed |
+| [0037](0037-numeric-operations-and-percent-literals.md) | Numeric operations on a single value are member operations, and a percent literal is a Decimal | Proposed |
+
+Numbers 0035 and 0036 are not skipped by mistake: they are taken by decision records proposed on two
+other branches of this fork (`rt/conditional-assignment` and `rt/one-unit-of-work-per-scope`), so
+0037 is the next free number once those branches meet this one.
 
 ## When to write one
 

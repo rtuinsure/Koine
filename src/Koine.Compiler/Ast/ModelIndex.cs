@@ -40,6 +40,27 @@ public enum TypeKind
 /// </summary>
 public sealed class ModelIndex
 {
+    /// <summary>Records that <paramref name="node"/> resolved to a built-in numeric operation.</summary>
+    internal void NoteNumericOperation(Expr node)
+    {
+        lock (_numericOperations)
+        {
+            _numericOperations.Add(node);
+        }
+    }
+
+    /// <summary>The expression nodes the checker resolved to a built-in numeric operation, in source order.</summary>
+    internal IReadOnlyList<Expr> NumericOperations
+    {
+        get
+        {
+            lock (_numericOperations)
+            {
+                return _numericOperations.OrderBy(e => e.Span.File, StringComparer.Ordinal).ThenBy(e => e.Span.Offset).ToList();
+            }
+        }
+    }
+
     public static readonly IReadOnlySet<string> Primitives =
         new HashSet<string> { "String", "Int", "Decimal", "Bool", "Instant" };
 
@@ -49,6 +70,12 @@ public sealed class ModelIndex
     public const string RangeTypeName = "Range";
 
     private readonly Dictionary<string, TypeDecl> _byName = new(StringComparer.Ordinal);
+
+    // Expression nodes the checker resolved to a numeric operation (`x.abs`, `a.min(b)`, …). Whether
+    // `x.abs` is the built-in or a user member named `abs` depends on the receiver's type, which only
+    // the checker has in scope; it records the answer here so a later pass (the target capability
+    // check) need not re-derive it. Guarded by its own lock: validation may run on several threads.
+    private readonly HashSet<Expr> _numericOperations = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<string> _idTypeNames = new(StringComparer.Ordinal);
 
     // Per-context resolution (R13.2/R13.3). _declaringContexts: a simple type name -> the

@@ -135,6 +135,47 @@ value OrderLine {
 produces a `String`; `amount + tax` over two `Money` value objects uses Money's `+` operator.
 :::
 
+### 9.4.1 Numeric operations on a single value
+
+Four operations apply to a single `Int` or `Decimal` value.
+
+| Koine | Meaning | Emitted C# |
+|-------|---------|------------|
+| `x.abs` | the magnitude of `x` | `System.Math.Abs(x)` |
+| `a.min(b)` | the smaller of `a` and `b` | `System.Math.Min(a, b)` |
+| `a.max(b)` | the larger of `a` and `b` | `System.Math.Max(a, b)` |
+| `x.clamp(low, high)` | `x` held between `low` and `high` | `System.Math.Max(low, System.Math.Min(x, high))` |
+
+```koine
+entity Quote identified by QuoteId {
+  net:     Decimal
+  gross:   Decimal
+  iptRate: Decimal = 12%
+  taxable: Decimal = if gross.abs >= net.abs then gross else net
+  ipt:     Decimal = taxable * iptRate
+  capped:  Decimal = gross.clamp(0, 5000)
+}
+```
+
+- The receiver and every argument must be an `Int` or a `Decimal` (`KOI0223` otherwise). The result
+  is a `Decimal` when any of them is, else an `Int`.
+- An optional value must be guarded first: `net.max(limit ?? 0)`.
+- `abs` takes no parentheses, like `raw.trim`.
+- `x.clamp(low, high)` is defined as `low.max(x.min(high))`. It never fails: when `low` is greater
+  than `high`, the result is `low`.
+- `min` and `max` are also [collection operations](#99-collection-operations). A collection receiver
+  with a lambda (`lines.min(l => l.amount)`) is the aggregate; a number with a value argument is the
+  operation here.
+- A member you declare with one of these names shadows the operation on that type, and so does a
+  `spec` of that name: with `spec clamp on Order`, `order.clamp()` is the spec call.
+- `abs` of the smallest `Int` (-2147483648) has no `Int` result. The generated C# throws
+  `System.OverflowException` there, and a scenario reports an arithmetic overflow.
+
+These operations are implemented for the C# target. The other targets refuse a model that uses one
+with the error `KOI1704`; see the [target feature matrix](/Koine/reference/target-feature-matrix/)
+(row T24). `KOI1704` is a refusal, not a notice: a `diagnostics.KOI1704` override or a
+`koine:disable` comment does not lower it, because the target has nothing to emit for the operation.
+
 ## 9.5 Comparison
 
 Comparison operators `== != < <= > >=` are type-checked. Relational operators (`< <= > >=`) require

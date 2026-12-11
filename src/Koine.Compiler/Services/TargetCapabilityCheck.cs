@@ -14,7 +14,8 @@ namespace Koine.Compiler.Services;
 /// </summary>
 internal static class TargetCapabilityCheck
 {
-    public static IReadOnlyList<Diagnostic> Check(KoineModel model, IEmitter emitter, EmitterOptions options)
+    public static IReadOnlyList<Diagnostic> Check(
+        KoineModel model, IEmitter emitter, EmitterOptions options, ModelIndex index)
     {
         var unsupported = emitter.UnsupportedConstructs;
         if (unsupported.Count == 0)
@@ -85,6 +86,29 @@ internal static class TargetCapabilityCheck
                     EmitConstruct.AclTranslator,
                     $"the ACL translator '{acl.UpstreamContext}.{acl.UpstreamType}' -> '{acl.LocalContext}.{acl.LocalType}'",
                     acl.Span);
+            }
+        }
+
+        // Numeric operations on a single value. The checker recorded each one it resolved (it alone
+        // knows `x.abs` is the built-in and not a user member named `abs`). An expression cannot be
+        // left out of the output, so this is an error, not the KOI1701 notice.
+        if (unsupported.Contains(EmitConstruct.NumericOperation))
+        {
+            foreach (var use in index.NumericOperations)
+            {
+                var op = use is CallExpr call ? call.Method : ((MemberAccessExpr)use).MemberName;
+                diagnostics.Add(Diagnostic.Error(
+                    DiagnosticCodes.NumericOperationUnsupportedByTarget,
+                    $"The '{target}' target does not implement the numeric operation '{op}' yet, and an expression cannot be left out of the generated code (see the target feature matrix).",
+                    use.Span) with
+                {
+                    Properties = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["construct"] = nameof(EmitConstruct.NumericOperation),
+                        ["target"] = target,
+                        ["operation"] = op,
+                    },
+                });
             }
         }
 
