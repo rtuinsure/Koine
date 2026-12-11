@@ -88,6 +88,15 @@ We will:
   * a conditional assignment does not narrow an optional field for a later `emit` (#1840), because
     it may not have run;
   * a factory initialization stays refused (`KOI0509`): a new aggregate has no earlier value to keep;
+  * the `when` is the outermost part of the value: under a `let` it is the let's body, which would
+    assign unconditionally, so it is refused (`KOI0509`);
+  * a `when` deeper in the value (an operand, a branch of an `if`, a lambda body) is not the
+    assignment's: after a plain Bool it is a rule, and after anything else a value that is absent when
+    the condition does not hold, so it needs an optional field or a `??`;
+  * the refusal is decided from the diagnostics the build is left with: an error the build
+    suppresses or lowers elsewhere does not stop the target check;
+  * a precondition that names a state restates the legal-transition guard of the first assignment
+    to that field only, so a later assignment in the same command keeps its guard;
   * assignments run in order, so a condition reads what the lines above it wrote.
 
 ## Consequences

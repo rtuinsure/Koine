@@ -107,7 +107,6 @@ internal sealed class ExpressionChecker
                     Report(DiagnosticCodes.GuardBodyUntyped,
                         "the type of what this 'when' guards cannot be worked out, so its condition cannot be kept; give the value a declared field or parameter", g);
                 }
-
                 break;
 
             case BinaryExpr b:
@@ -1361,6 +1360,27 @@ internal sealed class ExpressionChecker
             Report(DiagnosticCodes.AssignmentConditionNotBoolean,
                 $"the condition of the assignment to '{fieldName}' is an optional Bool, which may be absent; give it a fallback with '??'", condition);
         }
+    }
+
+    /// <summary>
+    /// The guard of <c>let x = … in value when condition</c>: a <c>let</c> binds looser than
+    /// <c>when</c>, so the guard is the let's body and not the assignment's condition. Read as the rule
+    /// form it would assign unconditionally, which is never what the line says, so it is refused.
+    /// </summary>
+    internal static GuardExpr? GuardUnderLet(Expr value)
+    {
+        if (value is not LetExpr)
+        {
+            return null;
+        }
+
+        Expr body = value;
+        while (body is LetExpr let)
+        {
+            body = let.Body;
+        }
+
+        return body as GuardExpr;
     }
 
     /// <summary>
