@@ -306,6 +306,27 @@ internal static class OperatorNeedsAnalyzer
                         yield return (op.Body, TypeScope.FromParams(op.Parameters, index), ctx.Name);
                     }
                 }
+
+                // A bound use case's selector and arguments are rendered into the application service,
+                // over the use case's parameters.
+                foreach (UseCaseDecl uc in svc.UseCases)
+                {
+                    if (uc.Binding is not { } binding)
+                    {
+                        continue;
+                    }
+
+                    TypeScope ucScope = TypeScope.FromParams(uc.Parameters, index);
+                    if (binding.Instance is not null)
+                    {
+                        yield return (binding.Instance, ucScope, ctx.Name);
+                    }
+
+                    foreach (PolicyArg arg in binding.Args)
+                    {
+                        yield return (arg.Value, ucScope, ctx.Name);
+                    }
+                }
             }
         }
 

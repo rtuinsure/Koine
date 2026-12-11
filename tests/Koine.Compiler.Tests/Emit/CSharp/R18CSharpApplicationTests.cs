@@ -1500,8 +1500,35 @@ public class R18CSharpApplicationTests
     private static TestSupport.ApiHostHarness RunSalesApiWithAllQueries(CSharpEmitterOptions options) =>
         TestSupport.RunApi(
             Emit(options, Fixture)
-                .Append(new EmittedFile("FakeOrderRepository.cs", FakeOrderRepositorySource.Source)),
-            SalesApiHostDriver);
+                .Append(new EmittedFile("FakeOrderRepository.cs", FakeOrderRepositorySource.Source))
+                .Append(new EmittedFile("UnboundUseCaseHandlers.cs", UnboundUseCaseHandlersSource)),
+            SalesApiHostDriver.Replace("AddSalesApplication();", AddSalesApplicationWithHandlers, StringComparison.Ordinal));
+
+    /// <summary>
+    /// <see cref="Fixture"/>'s service leaves both use cases unbound, so its registration method takes
+    /// their hand-written handlers and a host that names none does not compile.
+    /// </summary>
+    private const string AddSalesApplicationWithHandlers =
+        "AddSalesApplication(new SalesUseCaseHandlers { PlaceOrder = Koine.Runtime.UseCaseHandler.Of<PlaceOrderByHand>(), " +
+        "OpenOrder = Koine.Runtime.UseCaseHandler.Of<OpenOrderByHand>() });";
+
+    private const string UnboundUseCaseHandlersSource = """
+        using System.Threading;
+        using System.Threading.Tasks;
+
+        namespace Sales;
+
+        public sealed class PlaceOrderByHand : IPlaceOrderHandler
+        {
+            public Task HandleAsync(PlaceOrderRequest request, CancellationToken ct = default) => Task.CompletedTask;
+        }
+
+        public sealed class OpenOrderByHand : IOpenOrderHandler
+        {
+            public Task<OrderId> HandleAsync(OpenOrderRequest request, CancellationToken ct = default) =>
+                Task.FromResult(OrderId.New());
+        }
+        """;
 
     [Fact]
     public async Task Api_layer_enum_query_criterion_does_not_poison_the_whole_route_table()
@@ -1770,15 +1797,17 @@ public class R18CSharpApplicationTests
     // ------------------------------------------------------------------
 
     [Fact]
-    public void Service_use_case_implementation_throws_until_bound()
+    public void Service_use_case_implementation_delegates_an_unbound_use_case_to_a_handler_contract()
     {
         var files = Emit(AppOn);
         var impl = File(files, "Application/OrderServiceApplication.cs");
 
         impl.Contents.ShouldContain("public sealed class OrderServiceApplication : IOrderService");
-        impl.Contents.ShouldContain("public Task PlaceOrder(OrderId order, CancellationToken ct = default)");
-        impl.Contents.ShouldContain("public Task<OrderId> OpenOrder(CustomerId customer, Money total, CancellationToken ct = default)");
-        impl.Contents.ShouldContain("throw new System.NotImplementedException(");
+        impl.Contents.ShouldContain("public async Task PlaceOrder(OrderId order, CancellationToken ct = default)");
+        impl.Contents.ShouldContain("public async Task<OrderId> OpenOrder(CustomerId customer, Money total, CancellationToken ct = default)");
+        impl.Contents.ShouldContain("await _placeOrderHandler.HandleAsync(new PlaceOrderRequest(Order: order), ct);");
+        impl.Contents.ShouldNotContain("NotImplementedException");
+        File(files, "Application/IPlaceOrderHandler.cs").Contents.ShouldContain("public interface IPlaceOrderHandler");
     }
 
     [Fact]

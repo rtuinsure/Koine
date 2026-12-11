@@ -628,7 +628,35 @@ public sealed record ServiceDecl(
 public sealed record UseCaseDecl(
     string Name,
     IReadOnlyList<Param> Parameters,
-    TypeRef? ReturnType) : KoineNode;
+    TypeRef? ReturnType) : KoineNode
+{
+    /// <summary>
+    /// The behaviour this use case invokes (<c>= Target[instance].behavior(args)</c>); <c>null</c> for an
+    /// unbound use case, which stays a hand-implemented seam.
+    /// </summary>
+    public BehaviorCall? Binding { get; init; }
+}
+
+/// <summary>
+/// A call of one aggregate behaviour, <c>Target[instance].behavior(args)</c>: the
+/// <see cref="TargetType"/> (an aggregate or its root entity), the <see cref="BehaviorName"/> (a command
+/// or a factory), the <see cref="Instance"/> selector naming which aggregate to load (present for a
+/// command, absent for a factory), and the named <see cref="Args"/>. Today it is what a
+/// <see cref="UseCaseDecl"/> is bound to, with every expression evaluated over the use case's
+/// parameters; the name is not use-case-specific so that other callers can share it. TARGET-AGNOSTIC.
+/// </summary>
+public sealed record BehaviorCall(
+    string TargetType,
+    Expr? Instance,
+    string BehaviorName,
+    IReadOnlyList<PolicyArg> Args) : KoineNode
+{
+    /// <summary>
+    /// Whether the call was written with its parentheses. They are required; the parser accepts their
+    /// absence so that the validator can report it at the call rather than as a syntax error further on.
+    /// </summary>
+    public bool HasParentheses { get; init; } = true;
+}
 
 /// <summary>
 /// A read model (R12.3): a flat DTO projected from <see cref="SourceType"/>. Emitted as a

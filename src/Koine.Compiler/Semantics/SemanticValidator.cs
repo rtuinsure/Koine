@@ -1226,7 +1226,185 @@ public sealed class SemanticValidator
                             $"duplicate parameter '{p.Name}' in use case '{uc.Name}'", p.Span));
                     }
                 }
+
+                if (uc.Binding is { } binding)
+                {
+                    ValidateUseCaseBinding(uc, binding, ctx, index, resolver, checker, diagnostics);
+                }
             }
+        }
+    }
+
+    /// <summary>
+    /// Validates a use-case binding (<c>usecase X(...) = Target[instance].behavior(args)</c>): the target
+    /// is an aggregate of this context, the behaviour is one of its root's commands or factories, the
+    /// arguments match that behaviour's parameters, a command names the instance to load (and a factory
+    /// does not), the declared result fits, and the repository exposes the operation the call needs.
+    /// Every expression is checked against the use case's own parameters.
+    /// </summary>
+    private static void ValidateUseCaseBinding(
+        UseCaseDecl uc,
+        BehaviorCall binding,
+        ContextNode ctx,
+        ModelIndex index,
+        TypeResolver resolver,
+        ExpressionChecker checker,
+        List<Diagnostic> diagnostics)
+    {
+        // A binding is a call. Without its parentheses it reads as a member access ('loan.value'), so
+        // that is reported on its own, before anything is said about what the text would have named.
+        if (!binding.HasParentheses)
+        {
+            diagnostics.Add(Diagnostic.Error(DiagnosticCodes.UseCaseBindingParentheses,
+                $"use case '{uc.Name}' is bound to '{binding.TargetType}.{binding.BehaviorName}' without parentheses; "
+                + $"a binding is a call, so write '{binding.BehaviorName}()' even when it takes no arguments", binding.Span));
+            return;
+        }
+
+        TypeScope scope = TypeScope.FromParams(uc.Parameters, index);
+
+        // The expressions are checked whatever else is wrong, so a typo in an argument is reported
+        // alongside a typo in the target rather than hidden behind it.
+        if (binding.Instance is not null)
+        {
+            checker.Check(binding.Instance, scope);
+        }
+
+        foreach (PolicyArg arg in binding.Args)
+        {
+            checker.Check(arg.Value, scope);
+        }
+
+        // Resolved against THIS context's aggregates only, by aggregate name or root-entity name. Each
+        // emitter generates the application layer per context, over that context's unit of work, and
+        // enumerates the same list — so the validator accepts exactly what an emitter can wire.
+        AggregateDecl? aggregate = ctx.Types.OfType<AggregateDecl>().FirstOrDefault(a =>
+            string.Equals(a.Name, binding.TargetType, StringComparison.Ordinal)
+            || string.Equals(a.RootEntity()?.Name, binding.TargetType, StringComparison.Ordinal));
+        EntityDecl? root = aggregate?.RootEntity();
+        if (aggregate is null || root is null)
+        {
+            var reason = index.TryGetDecl(ctx.Name, binding.TargetType, out _)
+                ? $"which is not an aggregate (or the root entity of one) declared in context '{ctx.Name}'"
+                : "which is not a declared aggregate";
+            diagnostics.Add(Diagnostic.Error(DiagnosticCodes.UseCaseUnknownTarget,
+                $"use case '{uc.Name}' is bound to '{binding.TargetType}', {reason}", binding.Span));
+            return;
+        }
+
+        // KOI0802 forbids a factory sharing a command's name, so at most one matches.
+        CommandDecl? cmd = root.Commands.FirstOrDefault(c => string.Equals(c.Name, binding.BehaviorName, StringComparison.OrdinalIgnoreCase));
+        FactoryDecl? factory = cmd is null
+            ? root.Factories.FirstOrDefault(f => string.Equals(f.Name, binding.BehaviorName, StringComparison.OrdinalIgnoreCase))
+            : null;
+        if (cmd is null && factory is null)
+        {
+            diagnostics.Add(Diagnostic.Error(DiagnosticCodes.UseCaseUnknownBehavior,
+                $"'{root.Name}' has no command or factory '{binding.BehaviorName}'", binding.Span));
+            return;
+        }
+
+        var identity = new TypeRef(root.IdentityName);
+
+        // A value fits where its type does and it is not a possibly-absent value going where one is
+        // always expected: the generated service passes it straight through.
+        static bool Fits(TypeRef value, TypeRef target) =>
+            MemberAnalysis.IsAssignable(value, target) && (!value.IsOptional || target.IsOptional);
+        static string Show(TypeRef type) => type.IsOptional ? type.Name + "?" : type.Name;
+
+        // The instance selector: a command runs on an existing aggregate, so it must say which one; a
+        // factory creates the aggregate, so there is nothing to select.
+        if (cmd is not null)
+        {
+            if (binding.Instance is null)
+            {
+                diagnostics.Add(Diagnostic.Error(DiagnosticCodes.UseCaseInstanceSelector,
+                    $"use case '{uc.Name}' invokes the command '{cmd.Name}' and must select the '{root.Name}' it runs on, e.g. '{binding.TargetType}[id].{cmd.Name}(...)'",
+                    binding.Span));
+            }
+            else
+            {
+                TypeRef? selected = resolver.Infer(binding.Instance, scope);
+                if (selected is not null && !Fits(selected, identity))
+                {
+                    diagnostics.Add(Diagnostic.Error(DiagnosticCodes.UseCaseInstanceSelector,
+                        $"the instance selector of use case '{uc.Name}' expects '{root.IdentityName}', but the value is '{Show(selected)}'",
+                        binding.Instance.Span));
+                }
+            }
+        }
+        else if (binding.Instance is not null)
+        {
+            diagnostics.Add(Diagnostic.Error(DiagnosticCodes.UseCaseInstanceSelector,
+                $"use case '{uc.Name}' invokes the factory '{factory!.Name}', which creates a '{root.Name}' and takes no instance selector",
+                binding.Instance.Span));
+        }
+
+        // Arguments: each parameter of the behaviour supplied exactly once, by name, with a fitting type.
+        // A behaviour may declare duplicate parameter names (already flagged KOI0504); build the lookup
+        // duplicate-tolerantly, as ValidatePolicies does (#604).
+        IReadOnlyList<Param> targetParams = cmd is not null ? cmd.Parameters : factory!.Parameters;
+        var paramTypes = targetParams
+            .GroupBy(p => p.Name, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First().Type, StringComparer.Ordinal);
+        var provided = new HashSet<string>(StringComparer.Ordinal);
+        foreach (PolicyArg arg in binding.Args)
+        {
+            if (!provided.Add(arg.Parameter))
+            {
+                diagnostics.Add(Diagnostic.Error(DiagnosticCodes.UseCaseArgMismatch,
+                    $"duplicate argument '{arg.Parameter}' in use case '{uc.Name}'", arg.Span));
+            }
+
+            if (!paramTypes.TryGetValue(arg.Parameter, out TypeRef? paramType))
+            {
+                diagnostics.Add(Diagnostic.Error(DiagnosticCodes.UseCaseArgMismatch,
+                    $"'{binding.BehaviorName}' has no parameter '{arg.Parameter}'", arg.Span));
+                continue;
+            }
+
+            TypeRef? valueType = resolver.Infer(arg.Value, scope);
+            if (valueType is not null && !Fits(valueType, paramType))
+            {
+                diagnostics.Add(Diagnostic.Error(DiagnosticCodes.UseCaseArgType,
+                    $"argument '{arg.Parameter}' expects '{Show(paramType)}', but the value is '{Show(valueType)}'", arg.Span));
+            }
+        }
+
+        foreach (Param p in targetParams)
+        {
+            if (!provided.Contains(p.Name))
+            {
+                diagnostics.Add(Diagnostic.Error(DiagnosticCodes.UseCaseArgMismatch,
+                    $"use case '{uc.Name}' is missing argument '{p.Name}'", binding.Span));
+            }
+        }
+
+        // The declared result: a command hands back its own result (or nothing); a factory hands back
+        // the identity of the aggregate it created (or nothing).
+        if (uc.ReturnType is { } declared)
+        {
+            TypeRef? produced = cmd is not null ? cmd.ReturnType : identity;
+            if (produced is null)
+            {
+                diagnostics.Add(Diagnostic.Error(DiagnosticCodes.UseCaseResultMismatch,
+                    $"use case '{uc.Name}' declares the result '{declared.Name}', but the command '{cmd!.Name}' returns nothing", declared.Span));
+            }
+            else if (!Fits(produced, declared))
+            {
+                var source = cmd is not null ? $"the command '{cmd.Name}' returns" : $"the factory '{factory!.Name}' yields";
+                diagnostics.Add(Diagnostic.Error(DiagnosticCodes.UseCaseResultMismatch,
+                    $"use case '{uc.Name}' declares the result '{Show(declared)}', but {source} '{Show(produced)}'", declared.Span));
+            }
+        }
+
+        // The repository must expose what the call needs: a command loads the aggregate, a factory adds
+        // it. An aggregate with no explicit operation list exposes the default set, which has both.
+        var needed = cmd is not null ? "getById" : "add";
+        if (aggregate.Repository?.Operations is { } ops && !ops.Contains(needed, StringComparer.Ordinal))
+        {
+            diagnostics.Add(Diagnostic.Error(DiagnosticCodes.UseCaseRepositoryOperation,
+                $"use case '{uc.Name}' needs the repository of '{aggregate.Name}' to expose '{needed}', which its operation list omits", binding.Span));
         }
     }
 

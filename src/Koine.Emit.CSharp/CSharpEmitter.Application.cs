@@ -16,9 +16,9 @@ namespace Koine.Compiler;
 /// <para>Everything here is gated on <see cref="CSharpEmitterOptions.EmitApplication"/>, so the layer
 /// is absent (and the rest of the C# output byte-identical) when off. MediatR / FluentValidation /
 /// Microsoft.Extensions.DependencyInjection are referenced only from this file — never from
-/// <c>Ast/</c>. Use-case → behavior bindings are not expressed by the Koine model, so an
-/// <c>I&lt;Service&gt;</c> method delegates to a name-matching behavior handler where one exists and
-/// otherwise throws <c>NotImplementedException</c>.</para>
+/// <c>Ast/</c>. An <c>I&lt;Service&gt;</c> method delegates to the handler of the behavior its use
+/// case is bound to (<c>usecase X(...) = Root[id].command(...)</c>); an unbound use case gets a request
+/// and a handler contract of its own, which the model's author implements, and delegates to that.</para>
 /// </summary>
 public sealed partial class CSharpEmitter
 {
@@ -81,10 +81,28 @@ public sealed partial class CSharpEmitter
             EmitQueryHandler(emit, files, registrations, ns, query, ctx);
         }
 
-        // I<Service> implementations (one per service with use cases).
+        // I<Service> implementations (one per service with use cases). An unbound use case gets a
+        // request and a handler contract of its own, named after the use case; the names this context
+        // has already generated or declared are collected first so that such a name is never reused.
+        var applicationFolder = PathFor(emit, ns, KindFolder.Application, "_.cs")[..^"_.cs".Length];
+        var takenNames = files
+            .Where(f => f.RelativePath.StartsWith(applicationFolder, StringComparison.Ordinal))
+            .Select(f => Path.GetFileNameWithoutExtension(f.RelativePath))
+            .Concat(DeclaredTypeNames(ctx.Types))
+            // The domain layer's own types for services and policies share this namespace.
+            .Concat(ctx.Services.SelectMany(s => new[] { s.Name, "I" + s.Name, s.Name + "Application" }))
+            .Concat(ctx.Policies.SelectMany(p => new[] { CSharpNaming.ToPascalCase(p.Name) + "Policy", "I" + CSharpNaming.ToPascalCase(p.Name) + "Policy" }))
+            .ToHashSet(StringComparer.Ordinal);
         foreach (ServiceDecl svc in ctx.Services.Where(s => s.UseCases.Count > 0))
         {
-            EmitApplicationServiceImpl(emit, files, registrations, ns, svc, typeMapper);
+            EmitApplicationServiceImpl(emit, files, registrations, ns, svc, typeMapper, ctx, index, enumMemberToType, takenNames);
+        }
+
+        // The hand-written handlers of this context's unbound use cases, named in one options object the
+        // registration method requires (plain mode; MediatR finds its handlers by scanning).
+        if (registrations.Any(r => r.Kind is "seam"))
+        {
+            files.Add(EmitUseCaseHandlerOptions(emit, ns, registrations.Where(r => r.Kind is "seam").ToList()));
         }
 
         // Whether anything in THIS context actually records domain events. The dispatch machinery —
@@ -105,7 +123,7 @@ public sealed partial class CSharpEmitter
 
         if (registrations.Count > 0)
         {
-            files.Add(EmitDiExtension(emit, ns, registrations, dispatchesEvents));
+            files.Add(EmitDiExtension(emit, ns, registrations, dispatchesEvents, hasRequestHandlers));
         }
     }
 
@@ -132,7 +150,9 @@ public sealed partial class CSharpEmitter
         var method = CSharpNaming.ToPascalCase(cmd.Name);
         // The C# type the command returns in plain mode (null = void/Task). In MediatR mode a void
         // command becomes a Unit-returning request so it always uses the two-arg IRequestHandler<,>.
-        var plainResult = cmd.ReturnType is { } rt ? typeMapper.Map(rt) : null;
+        // Computed by the helper a bound use case also consults, so the two can never disagree.
+        CommandHandlerShape shape = ShapeOfCommandHandler(root, cmd, ctx, typeMapper);
+        var plainResult = shape.PlainResult;
 
         // W1 (make the Application layer adoptable). Two options shape the handler:
         //   --app-handler-result aggregate  → a void command's handler returns the loaded, mutated
@@ -144,22 +164,16 @@ public sealed partial class CSharpEmitter
         // aggregate-return is requested OR the nullable policy needs a value to return. `effectiveResult`
         // is the declared result type (nullable under the nullable policy). Defaults keep it null for a
         // void command, so the emitted handler stays byte-identical to today.
-        var wantsAggregate = _options.HandlerResult == CSharpHandlerResult.Aggregate;
-        var wantsReadModel = _options.HandlerResult == CSharpHandlerResult.ReadModel;
-        var nullableNotFound = _options.NotFound == CSharpNotFound.Nullable;
+        var nullableNotFound = _options.NotFound == CSharpNotFound.Nullable && !shape.NullIsAResult;
         var resultNotFound = _options.NotFound == CSharpNotFound.Result;
         // readModel projects the mutated aggregate to a read model (via the emitted To<RM>() mapper),
         // falling back to the aggregate when the root has no read model.
-        var readModelName = wantsReadModel ? ReadModelForRoot(ctx, root) : null;
+        var readModelName = shape.ReadModelName;
         // A void command is promoted to return a value when aggregate/readModel is requested OR a
         // not-found policy needs a value to return: the read model (readModel with one) else the aggregate.
-        var wantsValue = wantsAggregate || wantsReadModel;
-        var baseResult = plainResult ?? ((wantsValue || nullableNotFound || resultNotFound) ? (readModelName ?? root.Name) : null);
+        var baseResult = shape.BaseResult;
         var returnsValue = plainResult is null && baseResult is not null;
-        var effectiveResult = baseResult is null ? null
-            : nullableNotFound ? baseResult + "?"
-            : resultNotFound ? $"Result<{baseResult}>"
-            : baseResult;
+        var effectiveResult = shape.EffectiveResult;
 
         // The success value a promoted void command returns: a To<RM>() projection under readModel, else
         // the aggregate itself.
@@ -188,7 +202,7 @@ public sealed partial class CSharpEmitter
 
         var sb = new StringBuilder();
         WriteHandlerHeader(sb, handlerType, requestType, effectiveResult,
-            cmd.Doc ?? $"Handles {requestType} by invoking {root.Name}.{method} and committing the unit of work.",
+            cmd.Doc ?? $"Handles {requestType} by invoking {root.Name}.{method}{CommitClause()}",
             dispatches);
 
         sb.Append(Indent).Append(HandlerSignature(requestType, effectiveResult)).Append('\n');
@@ -211,7 +225,7 @@ public sealed partial class CSharpEmitter
         {
             sb.Append("\n");
             sb.Append(Indent).Append(Indent).Append(Indent)
-              .Append("?? throw new InvalidOperationException($\"").Append(root.Name).Append(" '{request.").Append(idProp).Append("}' was not found.\");\n");
+              .Append("?? ").Append(ThrowNotFound(root.Name, $"request.{idProp}")).Append(";\n");
         }
 
         if (plainResult is not null)
@@ -275,7 +289,7 @@ public sealed partial class CSharpEmitter
 
         var sb = new StringBuilder();
         WriteHandlerHeader(sb, handlerType, requestType, root.Name,
-            factory.Doc ?? $"Handles {requestType} by creating a {root.Name} via {root.Name}.{method} and committing the unit of work.",
+            factory.Doc ?? $"Handles {requestType} by creating a {root.Name} via {root.Name}.{method}{CommitClause()}",
             dispatches);
 
         sb.Append(Indent).Append(HandlerSignature(requestType, root.Name)).Append('\n');
@@ -296,6 +310,42 @@ public sealed partial class CSharpEmitter
 
         registrations.Add(new AppRegistration("handler", MediatrHandlerService(requestType, root.Name), handlerType));
         EmitValidator(emit, files, registrations, ns, requestType, factory.Parameters, factory.Body, index, enumMemberToType);
+    }
+
+    /// <summary>
+    /// The result types of a command's generated handler: the command's own declared result
+    /// (<see cref="PlainResult"/>, null = void), the read model a promoted void command projects to, the
+    /// non-nullable value the handler produces (<see cref="BaseResult"/>, null = nothing), and the type
+    /// its signature declares once the not-found policy is applied (<see cref="EffectiveResult"/>).
+    /// <see cref="NullIsAResult"/> is set under the nullable policy for a command whose own result is
+    /// optional: null is then a value the command returns, so it cannot also mean "not found", and the
+    /// handler throws on a miss as it does under the default policy.
+    /// </summary>
+    private readonly record struct CommandHandlerShape(
+        string? PlainResult, string? ReadModelName, string? BaseResult, string? EffectiveResult, bool NullIsAResult);
+
+    /// <summary>
+    /// Works out <see cref="CommandHandlerShape"/> for one command under the current options. The single
+    /// place this is decided: <see cref="EmitCommandHandler"/> emits the handler from it and
+    /// <see cref="EmitApplicationServiceImpl"/> calls that handler from it.
+    /// </summary>
+    private CommandHandlerShape ShapeOfCommandHandler(EntityDecl root, CommandDecl cmd, ContextNode ctx, CSharpTypeMapper typeMapper)
+    {
+        var plainResult = cmd.ReturnType is { } rt ? typeMapper.Map(rt) : null;
+        var wantsReadModel = _options.HandlerResult == CSharpHandlerResult.ReadModel;
+        var wantsValue = _options.HandlerResult == CSharpHandlerResult.Aggregate || wantsReadModel;
+        var nullableNotFound = _options.NotFound == CSharpNotFound.Nullable;
+        var resultNotFound = _options.NotFound == CSharpNotFound.Result;
+        var readModelName = wantsReadModel ? ReadModelForRoot(ctx, root) : null;
+        var baseResult = plainResult ?? ((wantsValue || nullableNotFound || resultNotFound) ? (readModelName ?? root.Name) : null);
+        // `T??` is not a type: a result that is already optional stays as it is.
+        var nullIsAResult = nullableNotFound && cmd.ReturnType is { IsOptional: true };
+        var effectiveResult = baseResult is null ? null
+            : nullIsAResult ? baseResult
+            : nullableNotFound ? baseResult + "?"
+            : resultNotFound ? $"Result<{baseResult}>"
+            : baseResult;
+        return new CommandHandlerShape(plainResult, readModelName, baseResult, effectiveResult, nullIsAResult);
     }
 
     /// <summary>
@@ -451,6 +501,11 @@ public sealed partial class CSharpEmitter
     /// </summary>
     private static void WriteBeginCommand(StringBuilder sb, string handlerType) =>
         sb.Append(Indent).Append(Indent).Append("_unitOfWork.BeginCommand(nameof(").Append(handlerType).Append("));\n");
+
+    /// <summary>How a handler's summary ends: who commits, which <see cref="WriteCommit"/> decides.</summary>
+    private string CommitClause() => _options.ApplicationMediatr
+        ? "; the transaction behavior commits the unit of work."
+        : " and committing the unit of work.";
 
     /// <summary>Plain handlers commit the unit of work; MediatR handlers defer the commit to the transaction behavior.</summary>
     private void WriteCommit(StringBuilder sb)
@@ -708,7 +763,7 @@ public sealed partial class CSharpEmitter
             {
                 sb.Append("\n");
                 sb.Append(Indent).Append(Indent).Append(Indent)
-                  .Append("?? throw new InvalidOperationException($\"").Append(b.Root).Append(" '{query.").Append(b.Criterion).Append("}' was not found.\");\n");
+                  .Append("?? ").Append(ThrowNotFound(b.Root, $"query.{b.Criterion}")).Append(";\n");
             }
             var projected = $"aggregate.To{resultName}()";
             sb.Append(Indent).Append(Indent).Append("return ")
@@ -736,23 +791,220 @@ public sealed partial class CSharpEmitter
     // I<Service> implementation (delegate to a name-matching handler, else throw)
     // ----------------------------------------------------------------------
 
+    /// <summary>
+    /// A use case's binding resolved against this context: the aggregate root and the command or factory
+    /// (exactly one is set) whose generated handler implements it.
+    /// </summary>
+    private sealed record BoundUseCase(BehaviorCall Binding, EntityDecl Root, CommandDecl? Command, FactoryDecl? Factory)
+    {
+        /// <summary>The generated handler's type name, <c>&lt;Root&gt;&lt;Behavior&gt;Handler</c>.</summary>
+        public string Behavior => Root.Name + CSharpNaming.ToPascalCase(Command?.Name ?? Factory!.Name);
+    }
+
+    /// <summary>
+    /// Resolves a use case's binding to the handler <see cref="EmitApplicationLayer"/> generates for it,
+    /// or <c>null</c> for an unbound use case. Mirrors <c>SemanticValidator.ValidateUseCaseBinding</c> —
+    /// this context's aggregates, by aggregate or root-entity name — and repeats the repository-operation
+    /// gate the handler loop applies, so a binding is only ever wired to a handler that exists.
+    /// </summary>
+    private static BoundUseCase? ResolveBinding(UseCaseDecl uc, ContextNode ctx)
+    {
+        if (uc.Binding is not { } binding)
+        {
+            return null;
+        }
+
+        AggregateDecl? aggregate = ctx.Types.OfType<AggregateDecl>().FirstOrDefault(a =>
+            string.Equals(a.Name, binding.TargetType, StringComparison.Ordinal)
+            || string.Equals(a.RootEntity()?.Name, binding.TargetType, StringComparison.Ordinal));
+        if (aggregate?.RootEntity() is not { } root)
+        {
+            return null;
+        }
+
+        IReadOnlyList<string> repoOps = aggregate.Repository?.Operations ?? DefaultRepositoryOps;
+        CommandDecl? cmd = root.Commands.FirstOrDefault(c => string.Equals(c.Name, binding.BehaviorName, StringComparison.OrdinalIgnoreCase));
+        if (cmd is not null)
+        {
+            return repoOps.Contains("getById") && binding.Instance is not null
+                ? new BoundUseCase(binding, root, cmd, null)
+                : null;
+        }
+
+        FactoryDecl? factory = root.Factories.FirstOrDefault(f => string.Equals(f.Name, binding.BehaviorName, StringComparison.OrdinalIgnoreCase));
+        return factory is not null && repoOps.Contains("add")
+            ? new BoundUseCase(binding, root, null, factory)
+            : null;
+    }
+
+    /// <summary>Every type name a context declares, at any depth, so a generated name can avoid them.</summary>
+    private static IEnumerable<string> DeclaredTypeNames(IEnumerable<TypeDecl> types)
+    {
+        foreach (TypeDecl type in types)
+        {
+            yield return type.Name;
+            if (type is AggregateDecl aggregate)
+            {
+                foreach (var nested in DeclaredTypeNames(aggregate.Types))
+                {
+                    yield return nested;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The hand-written side of an unbound use case: the request the service builds and, in plain mode,
+    /// the handler contract it sends it to. Both are named after the use case, <c>&lt;UseCase&gt;Request</c>
+    /// and <c>I&lt;UseCase&gt;Handler</c>, or after the service and the use case when that name is taken.
+    /// </summary>
+    private sealed record UseCaseSeam(string Name)
+    {
+        public string Request => Name + "Request";
+
+        public string Handler => "I" + Name + "Handler";
+
+        public string Field => CSharpNaming.ToCamelCase(Name) + "Handler";
+    }
+
+    private static UseCaseSeam SeamFor(ServiceDecl svc, UseCaseDecl uc, HashSet<string> takenNames)
+    {
+        // "<Name>Handler" is checked as well: it is the class a bound behaviour's handler has, and the
+        // service's field for a seam is named the same way as its field for such a handler.
+        bool Taken(string name) =>
+            takenNames.Contains(name + "Request") || takenNames.Contains("I" + name + "Handler") || takenNames.Contains(name + "Handler");
+
+        var name = CSharpNaming.ToPascalCase(uc.Name);
+        if (Taken(name))
+        {
+            // Qualified by the service; and numbered when another use case already has that name too.
+            var qualified = svc.Name + name;
+            name = qualified;
+            for (var n = 2; Taken(name); n++)
+            {
+                name = qualified + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+        }
+
+        var seam = new UseCaseSeam(name);
+        takenNames.Add(seam.Request);
+        takenNames.Add(seam.Handler);
+        takenNames.Add(name + "Handler");
+        return seam;
+    }
+
+    /// <summary>
+    /// Emits the request of an unbound use case and, in plain mode, the handler contract the model's
+    /// author implements. In MediatR mode the request is an <c>IRequest</c>, so the contract is MediatR's
+    /// own <c>IRequestHandler</c> and nothing more is emitted.
+    /// </summary>
+    private void EmitUseCaseSeam(
+        EmitContext emit, List<EmittedFile> files, string ns, ServiceDecl svc, UseCaseDecl uc, UseCaseSeam seam, string implType, CSharpTypeMapper typeMapper)
+    {
+        var result = uc.ReturnType is null ? null : typeMapper.Map(uc.ReturnType);
+        var fields = uc.Parameters.Select(p => (typeMapper.Map(p.Type), CSharpNaming.ToPascalCase(p.Name))).ToList();
+        files.Add(EmitRequestRecord(emit, ns, seam.Request, fields, result));
+
+        if (_options.ApplicationMediatr)
+        {
+            return;
+        }
+
+        var useCase = $"{svc.Name}.{CSharpNaming.ToPascalCase(uc.Name)}";
+        var sb = new StringBuilder();
+        WriteXmlDoc(sb,
+            $"Carries out the {useCase} use case, which the model does not bind to an aggregate behavior. " +
+            $"Koine generates no implementation: write one and name it in the {UseCaseHandlerOptionsType(ns)} given to Add{ns}Application, and {implType} delegates to it. " +
+            "Like a generated handler, it commits its own work through IUnitOfWork.SaveChangesAsync.", "");
+        sb.Append("public interface ").Append(seam.Handler).Append("\n{\n");
+        sb.Append(Indent).Append(result is null ? "Task" : $"Task<{result}>").Append(" HandleAsync(")
+          .Append(seam.Request).Append(" request, CancellationToken ct = default);\n");
+        sb.Append("}\n");
+        files.Add(new EmittedFile(PathFor(emit, ns, KindFolder.Application, $"{seam.Handler}.cs"),
+            Assemble(emit, LayerNs(ns, KindFolder.Application), sb.ToString(), usesLinq: false)));
+    }
+
+    /// <summary>The options type naming a context's hand-written use-case handlers, <c>&lt;Context&gt;UseCaseHandlers</c>.</summary>
+    private static string UseCaseHandlerOptionsType(string ns) => ns + "UseCaseHandlers";
+
+    /// <summary>
+    /// Emits <c>&lt;Context&gt;UseCaseHandlers</c>: one <c>required</c> property per unbound use case, typed
+    /// by that use case's handler contract. The registration method takes it, so a handler that was never
+    /// written, or a class that does not implement the contract, stops the host from compiling.
+    /// </summary>
+    private EmittedFile EmitUseCaseHandlerOptions(EmitContext emit, string ns, IReadOnlyList<AppRegistration> seams)
+    {
+        var type = UseCaseHandlerOptionsType(ns);
+        var sb = new StringBuilder();
+        WriteXmlDoc(sb,
+            $"The hand-written handlers of the use cases the {ns} model does not bind to an aggregate behavior. " +
+            $"Add{ns}Application takes one and registers each handler against its contract. Every property is " +
+            "required, and each accepts only a class that implements its contract: " +
+            "set it with UseCaseHandler.Of<YourHandler>().", "");
+        sb.Append("public sealed class ").Append(type).Append("\n{\n");
+        var first = true;
+        foreach (AppRegistration seam in seams)
+        {
+            if (!first)
+            {
+                sb.Append('\n');
+            }
+
+            first = false;
+            WriteXmlDoc(sb, $"The class that implements {seam.Service}.", Indent);
+            sb.Append(Indent).Append("public required IUseCaseHandlerChoice<").Append(seam.Service).Append("> ")
+              .Append(seam.Implementation).Append(" { get; init; }\n");
+        }
+
+        sb.Append("}\n");
+        return new EmittedFile(PathFor(emit, ns, KindFolder.Application, $"{type}.cs"),
+            Assemble(emit, LayerNs(ns, KindFolder.Application), sb.ToString(), usesLinq: false));
+    }
+
     private void EmitApplicationServiceImpl(
         EmitContext emit,
         List<EmittedFile> files,
         List<AppRegistration> registrations,
         string ns,
         ServiceDecl svc,
-        CSharpTypeMapper typeMapper)
+        CSharpTypeMapper typeMapper,
+        ContextNode ctx,
+        ModelIndex index,
+        IReadOnlyDictionary<string, string> enumMemberToType,
+        HashSet<string> takenNames)
     {
         var iface = "I" + svc.Name;
         var implType = svc.Name + "Application";
 
+        // Keyed by reference: a record compares by value, and two use cases may be textually identical.
+        var bound = svc.UseCases.Distinct<UseCaseDecl>(ReferenceEqualityComparer.Instance)
+            .ToDictionary<UseCaseDecl, UseCaseDecl, BoundUseCase?>(uc => uc, uc => ResolveBinding(uc, ctx), ReferenceEqualityComparer.Instance);
+        var seams = new Dictionary<UseCaseDecl, UseCaseSeam>(ReferenceEqualityComparer.Instance);
+        foreach (UseCaseDecl uc in svc.UseCases)
+        {
+            if (bound[uc] is null && !seams.ContainsKey(uc))
+            {
+                var seam = SeamFor(svc, uc, takenNames);
+                seams[uc] = seam;
+                EmitUseCaseSeam(emit, files, ns, svc, uc, seam, implType, typeMapper);
+                if (!_options.ApplicationMediatr)
+                {
+                    // Service: the contract. Implementation: the options property that names its class.
+                    registrations.Add(new AppRegistration("seam", seam.Handler, seam.Name));
+                }
+            }
+        }
+
+        var handWritten = _options.ApplicationMediatr
+            ? "a MediatR.IRequestHandler for its request, which the model's author writes and registers"
+            : "the handler contract generated for it, which the model's author implements and registers";
         var sb = new StringBuilder();
         WriteXmlDoc(sb,
-            $"Application-service implementation of {iface}. Koine does not bind use cases to aggregate " +
-            "behaviors, so each method throws until wired; the generated command/factory handlers are the " +
-            "real entry points.", "");
+            $"Application-service implementation of {iface}. A use case the model binds to a command or " +
+            $"factory delegates to the generated handler for it; an unbound use case delegates to {handWritten}.", "");
         sb.Append("public sealed class ").Append(implType).Append(" : ").Append(iface).Append("\n{\n");
+
+        WriteUseCaseDependencies(sb, implType, bound.Values.OfType<BoundUseCase>(), seams.Values);
 
         var first = true;
         foreach (UseCaseDecl uc in svc.UseCases)
@@ -767,19 +1019,174 @@ public sealed partial class CSharpEmitter
             IEnumerable<string> args = uc.Parameters
                 .Select(p => $"{typeMapper.Map(p.Type)} {CSharpNaming.ToCamelCase(p.Name)}")
                 .Append("CancellationToken ct = default");
-            sb.Append(Indent).Append("public ").Append(ret).Append(' ').Append(CSharpNaming.ToPascalCase(uc.Name))
+            if (bound[uc] is { } b)
+            {
+                sb.Append(Indent).Append("public async ").Append(ret).Append(' ').Append(CSharpNaming.ToPascalCase(uc.Name))
+                  .Append('(').Append(string.Join(", ", args)).Append(")\n");
+                sb.Append(Indent).Append("{\n");
+                foreach (var line in BoundUseCaseStatements(uc, b, ns, ctx, index, typeMapper, enumMemberToType))
+                {
+                    sb.Append(Indent).Append(Indent).Append(line).Append('\n');
+                }
+
+                sb.Append(Indent).Append("}\n");
+                continue;
+            }
+
+            // Unbound: the same shape as a bound use case, sent to a handler Koine does not generate.
+            UseCaseSeam seam = seams[uc];
+            var request = $"new {seam.Request}({string.Join(", ", uc.Parameters.Select(p => $"{CSharpNaming.ToPascalCase(p.Name)}: {CSharpNaming.ToCamelCase(p.Name)}"))})";
+            var call = _options.ApplicationMediatr
+                ? $"await _mediator.Send({request}, ct)"
+                : $"await _{seam.Field}.HandleAsync({request}, ct)";
+            sb.Append(Indent).Append("public async ").Append(ret).Append(' ').Append(CSharpNaming.ToPascalCase(uc.Name))
               .Append('(').Append(string.Join(", ", args)).Append(")\n");
-            sb.Append(Indent).Append(Indent)
-              .Append("=> throw new System.NotImplementedException(\"")
-              .Append(svc.Name).Append('.').Append(CSharpNaming.ToPascalCase(uc.Name))
-              .Append(" is not bound to an aggregate behavior; call the generated handler or implement this method.\");\n");
+            sb.Append(Indent).Append("{\n");
+            sb.Append(Indent).Append(Indent).Append(uc.ReturnType is null ? string.Empty : "return ").Append(call).Append(";\n");
+            sb.Append(Indent).Append("}\n");
         }
 
         sb.Append("}\n");
+        var usesLinq = svc.UseCases
+            .Where(uc => uc.Binding is not null)
+            .SelectMany(uc => uc.Binding!.Args.Select(a => a.Value).Concat(uc.Binding.Instance is { } i ? [i] : []))
+            .Any(ExprUsesLinq);
         files.Add(new EmittedFile(PathFor(emit, ns, KindFolder.Application, $"{implType}.cs"),
-            Assemble(emit, LayerNs(ns, KindFolder.Application), sb.ToString(), usesLinq: false)));
+            Assemble(emit, LayerNs(ns, KindFolder.Application), sb.ToString(), usesLinq)));
 
         registrations.Add(new AppRegistration("service", iface, implType));
+    }
+
+    /// <summary>
+    /// Writes the fields and constructor a service needs: in plain mode one injected handler per distinct
+    /// bound behaviour (the DI extension registers each concretely) and one handler contract per unbound
+    /// use case (which the model's author registers); in MediatR mode the mediator alone, so every use
+    /// case runs through the same validation and transaction pipeline as any other request.
+    /// </summary>
+    private void WriteUseCaseDependencies(StringBuilder sb, string implType, IEnumerable<BoundUseCase> bound, IEnumerable<UseCaseSeam> seams)
+    {
+        List<(string Type, string Name)> deps = _options.ApplicationMediatr
+            ? [("MediatR.IMediator", "mediator")]
+            : bound.Select(b => b.Behavior).Distinct(StringComparer.Ordinal)
+                .Select(behavior => (behavior + "Handler", CSharpNaming.ToCamelCase(behavior) + "Handler"))
+                .Concat(seams.Select(s => (s.Handler, s.Field)))
+                .ToList();
+
+        foreach ((string type, string name) in deps)
+        {
+            sb.Append(Indent).Append("private readonly ").Append(type).Append(" _").Append(name).Append(";\n");
+        }
+
+        sb.Append('\n');
+        sb.Append(Indent).Append("public ").Append(implType).Append('(')
+          .Append(string.Join(", ", deps.Select(d => $"{d.Type} {d.Name}"))).Append(")\n");
+        sb.Append(Indent).Append("{\n");
+        foreach ((_, string name) in deps)
+        {
+            sb.Append(Indent).Append(Indent).Append('_').Append(name).Append(" = ").Append(name).Append(";\n");
+        }
+
+        sb.Append(Indent).Append("}\n\n");
+    }
+
+    /// <summary>
+    /// The statements implementing a bound use case: build the behaviour's request from the use
+    /// case's parameters, send it to the generated handler, and map what the handler returns onto the use
+    /// case's declared result. A use case's signature cannot report a miss, so under a non-throwing
+    /// not-found policy the miss becomes the same <c>AggregateNotFoundException</c>, carrying the same
+    /// identity, that the handler itself throws under the default policy: a caller sees one failure
+    /// for a missing aggregate whatever the policy.
+    /// </summary>
+    private IReadOnlyList<string> BoundUseCaseStatements(
+        UseCaseDecl uc,
+        BoundUseCase bound,
+        string ns,
+        ContextNode ctx,
+        ModelIndex index,
+        CSharpTypeMapper typeMapper,
+        IReadOnlyDictionary<string, string> enumMemberToType)
+    {
+        // The application layer emits into the base context namespace, so it is the bounded context.
+        var context = ns;
+        var parameters = uc.Parameters.Select(p => new Member(p.Name, p.Type, null)).ToList();
+        var translator = new CSharpExpressionTranslator(index, parameters, enumMemberToType, context: context, options: _options);
+        string Render(Expr value, TypeRef? target = null) => translator.TranslateTopLevel(
+            value,
+            CSharpExpressionTranslator.NameMode.Parameter,
+            target is not null && index.Classify(context, target.Name) == TypeKind.Enum ? target.Name : null);
+
+        // Named arguments, in the request record's own order: the identity to load (a command only),
+        // then the behaviour's parameters as declared. The model's argument order is irrelevant.
+        IReadOnlyList<Param> targetParams = bound.Command is not null ? bound.Command.Parameters : bound.Factory!.Parameters;
+        var supplied = bound.Binding.Args
+            .GroupBy(a => a.Parameter, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First().Value, StringComparer.Ordinal);
+        var requestArgs = new List<string>();
+        if (bound.Command is not null)
+        {
+            requestArgs.Add($"{CSharpNaming.CommandIdProperty(bound.Command)}: {Render(bound.Binding.Instance!)}");
+        }
+
+        foreach (Param p in targetParams)
+        {
+            if (supplied.TryGetValue(p.Name, out Expr? value))
+            {
+                requestArgs.Add($"{CSharpNaming.ToPascalCase(p.Name)}: {Render(value, p.Type)}");
+            }
+        }
+
+        var request = $"new {bound.Behavior}Request({string.Join(", ", requestArgs)})";
+        var call = _options.ApplicationMediatr
+            ? $"await _mediator.Send({request}, ct)"
+            : $"await _{CSharpNaming.ToCamelCase(bound.Behavior)}Handler.HandleAsync({request}, ct)";
+        var returns = uc.ReturnType is not null;
+
+        // A factory's handler always returns the new aggregate; the use case hands back its identity.
+        if (bound.Command is null)
+        {
+            return new[] { returns ? $"return ({call}).Id;" : $"{call};" };
+        }
+
+        CommandHandlerShape shape = ShapeOfCommandHandler(bound.Root, bound.Command, ctx, typeMapper);
+        var miss = ThrowNotFound(bound.Root.Name, Render(bound.Binding.Instance!));
+        switch (_options.NotFound)
+        {
+            case CSharpNotFound.Result:
+            {
+                // The handler returns Result<T>. Its Value would throw on a miss too, but as a bare
+                // InvalidOperationException that names neither the aggregate nor the identity.
+                var local = "result";
+                while (uc.Parameters.Any(p => CSharpNaming.ToCamelCase(p.Name) == local))
+                {
+                    local += "_";
+                }
+
+                var lines = new List<string>
+                {
+                    $"var {local} = {call};",
+                    $"if ({local}.IsNotFound)",
+                    "{",
+                    $"{Indent}{miss};",
+                    "}",
+                };
+                if (returns)
+                {
+                    lines.Add(string.Empty);
+                    lines.Add($"return {local}.Value;");
+                }
+
+                return lines;
+            }
+
+            // The handler returns T? and null on a miss (unless null is one of the command's own results,
+            // in which case the handler throws on a miss itself and the default below applies).
+            case CSharpNotFound.Nullable when !shape.NullIsAResult:
+                return new[] { returns ? $"return {call} ?? {miss};" : $"_ = {call} ?? {miss};" };
+
+            // The handler throws on a miss and returns the command's own result, if it has one.
+            default:
+                return new[] { returns && shape.PlainResult is not null ? $"return {call};" : $"{call};" };
+        }
     }
 
     // ----------------------------------------------------------------------
@@ -896,7 +1303,8 @@ public sealed partial class CSharpEmitter
     // DI registration
     // ----------------------------------------------------------------------
 
-    private EmittedFile EmitDiExtension(EmitContext emit, string ns, IReadOnlyList<AppRegistration> registrations, bool dispatchesEvents)
+    private EmittedFile EmitDiExtension(
+        EmitContext emit, string ns, IReadOnlyList<AppRegistration> registrations, bool dispatchesEvents, bool hasRequestHandlers)
     {
         var method = "Add" + ns + "Application";
         var sb = new StringBuilder();
@@ -908,16 +1316,32 @@ public sealed partial class CSharpEmitter
             doc += " Supply your own IDomainEventDispatcher registration — Koine emits that contract but no implementation.";
         }
 
+        // A context with unbound use cases cannot be registered without their hand-written handlers.
+        var takesHandlers = registrations.Any(r => r.Kind is "seam");
+        if (takesHandlers)
+        {
+            doc += $" Takes the hand-written handlers of the unbound use cases, as a {UseCaseHandlerOptionsType(ns)}, and registers each against its contract.";
+        }
+
         WriteXmlDoc(sb, doc, "");
         sb.Append("public static class ").Append(ns).Append("ApplicationServiceCollectionExtensions\n{\n");
         sb.Append(Indent).Append("public static Microsoft.Extensions.DependencyInjection.IServiceCollection ")
-          .Append(method).Append("(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)\n");
+          .Append(method).Append("(this Microsoft.Extensions.DependencyInjection.IServiceCollection services")
+          .Append(takesHandlers ? $", {UseCaseHandlerOptionsType(ns)} handlers" : string.Empty).Append(")\n");
         sb.Append(Indent).Append("{\n");
+        if (takesHandlers)
+        {
+            sb.Append(Indent).Append(Indent).Append("System.ArgumentNullException.ThrowIfNull(handlers);\n");
+        }
 
         foreach (AppRegistration r in registrations)
         {
             switch (r.Kind)
             {
+                case "seam":
+                    sb.Append(Indent).Append(Indent).Append("services.AddTransient(typeof(").Append(r.Service)
+                      .Append("), handlers.").Append(r.Implementation).Append(".Implementation);\n");
+                    break;
                 case "handler" when _options.ApplicationMediatr:
                     sb.Append(Indent).Append(Indent).Append("services.AddTransient<").Append(r.Service).Append(", ").Append(r.Implementation).Append(">();\n");
                     break;
@@ -940,7 +1364,8 @@ public sealed partial class CSharpEmitter
             }
         }
 
-        if (_options.ApplicationMediatr)
+        // The two behaviours are emitted only for a context with a command or factory handler to wrap.
+        if (_options.ApplicationMediatr && hasRequestHandlers)
         {
             sb.Append(Indent).Append(Indent).Append("services.AddTransient(typeof(MediatR.IPipelineBehavior<,>), typeof(ValidationBehavior<,>));\n");
             sb.Append(Indent).Append(Indent).Append("services.AddTransient(typeof(MediatR.IPipelineBehavior<,>), typeof(TransactionBehavior<,>));\n");

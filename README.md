@@ -405,10 +405,14 @@ Opt-in sub-options, also settable via `koine.config` (`targets.csharp.applicatio
   *contract*; you supply and register the implementation, the same split already used for
   `IUnitOfWork`.
 
-With the layer **off** (the default), the emitted C# is byte-identical to before. Koine `usecase`
-declarations carry no binding to a specific aggregate behavior, so the generated `I<Service>`
-implementation throws `NotImplementedException` until wired — the generated command/factory handlers
-are the real entry points. `MediatR`/`FluentValidation`/`Mapperly` are C#-emitter concerns and never
+With the layer **off** (the default), the emitted C# is byte-identical to before. A `usecase` can
+be bound to the aggregate behavior it invokes (`usecase Renew(loan: LoanId): Int = Loan[loan].renew()`,
+or `= Loan.open(...)` for a factory); the generated `I<Service>` implementation then sends the
+matching request to that behavior's generated handler. An unbound `usecase` is delegated to a handler
+Koine does not generate: it emits the request and an `I<UseCase>Handler` contract, you write the
+handler and name it in the `<Context>UseCaseHandlers` options the registration method requires (with
+`--app-mediatr` it is an ordinary `IRequestHandler`, found by MediatR's scan), and the build warns
+`KOI1702` for each one. `MediatR`/`FluentValidation`/`Mapperly` are C#-emitter concerns and never
 leak into the target-agnostic model.
 
 </details>

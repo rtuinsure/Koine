@@ -12,6 +12,7 @@ public sealed partial class JavaEmitter
     {
         EmitConstruct.ConditionalAssignment, // T23
         EmitConstruct.NumericOperation, // T24
+        EmitConstruct.UseCaseBinding,      // A10 (no issue yet)
     }.ToFrozenSet();
 
     /// <inheritdoc />

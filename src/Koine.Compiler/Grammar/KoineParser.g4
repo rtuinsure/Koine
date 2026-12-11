@@ -111,7 +111,15 @@ serviceMember  : operationDecl | usecaseDecl ;
 operationDecl  : OPERATION Identifier LPAREN paramList? RPAREN COLON typeRef ( ASSIGN expression )? ;
 
 // An application use case: typed inputs and an optional output (R12.2).
-usecaseDecl    : USECASE Identifier LPAREN paramList? RPAREN ( COLON typeRef )? ;
+// An optional binding names the one command or factory the use case invokes:
+// `= Loan[loan].renew()` (a command, on the selected instance) or
+// `= Loan.open(copy: copy)` (a factory, which creates the instance).
+// The parentheses are required, unlike a policy reaction's, so that a binding never reads as a member
+// access such as `loan.value`. The grammar accepts their absence and the validator reports it (KOI1223)
+// at the binding: as a syntax error it would surface on the next declaration, with knock-on errors.
+usecaseDecl    : USECASE Identifier LPAREN paramList? RPAREN ( COLON typeRef )? ( ASSIGN usecaseBinding )? ;
+
+usecaseBinding : typeName ( LBRACK expression RBRACK )? DOT softName ( LPAREN policyArgList? RPAREN )? ;
 
 // ---- Read models & queries (R12.3 / R12.4) ---------------------------------
 

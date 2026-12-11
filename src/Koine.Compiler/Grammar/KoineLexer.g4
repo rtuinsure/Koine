@@ -103,6 +103,8 @@ LBRACE : '{' ;
 RBRACE : '}' ;
 LPAREN : '(' ;
 RPAREN : ')' ;
+LBRACK : '[' ;    // use-case binding instance selector: `Loan[loan].renew()`
+RBRACK : ']' ;
 COMMA  : ',' ;
 COLON  : ':' ;
 DOT    : '.' ;

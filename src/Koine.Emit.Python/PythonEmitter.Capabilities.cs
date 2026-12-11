@@ -11,6 +11,7 @@ public sealed partial class PythonEmitter
     private static readonly FrozenSet<EmitConstruct> Unsupported = new[]
     {
         EmitConstruct.NumericOperation, // T24
+        EmitConstruct.UseCaseBinding,      // A10 (no issue yet)
     }.ToFrozenSet();
 
     /// <inheritdoc />

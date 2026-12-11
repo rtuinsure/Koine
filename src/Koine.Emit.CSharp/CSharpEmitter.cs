@@ -18,6 +18,9 @@ public sealed partial class CSharpEmitter : IEmitter
 {
     public string TargetName => "csharp";
 
+    /// <inheritdoc />
+    public bool DelegatesUnboundUseCases => true;
+
     private const string Indent = "    ";
 
     private readonly CSharpEmitterOptions _options;
@@ -394,6 +397,21 @@ public sealed partial class CSharpEmitter : IEmitter
             {
                 EmitApplicationLayer(emit, files, ctx, index, typeMapper, enumMemberToType);
             }
+        }
+
+        //    The not-found exception is part of that layer's runtime. It is emitted exactly when a
+        //    handler or a bound use case throws it, so output that never does is unchanged.
+        if (_options.EmitApplication
+            && files.Any(f => f.Contents.Contains(NotFoundException, StringComparison.Ordinal)))
+        {
+            files.Add(EmitAggregateNotFoundException(emit));
+        }
+
+        //    Likewise the types a context's use-case handler options are made of.
+        if (_options.EmitApplication
+            && files.Any(f => f.Contents.Contains(HandlerChoice + "<", StringComparison.Ordinal)))
+        {
+            files.AddRange(EmitUseCaseHandlerChoice(emit));
         }
 
         // 8. The opt-in EF Core Infrastructure layer (issue #128): a runnable realization of the

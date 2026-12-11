@@ -35,7 +35,11 @@ service_member
     ;
 
 usecase_decl
-    : 'usecase' Identifier '(' param_list? ')' ( ':' type_ref )?
+    : 'usecase' Identifier '(' param_list? ')' ( ':' type_ref )? ( '=' usecase_binding )?
+    ;
+
+usecase_binding
+    : type_name ( '[' expression ']' )? '.' Identifier '(' arg_list? ')'
     ;
 
 param_list
@@ -59,6 +63,23 @@ service OrderingService {
   usecase CancelOrder(order: OrderId)
 }
 ```
+
+A use case may be **bound** to the one aggregate behavior it invokes:
+
+```koine
+service LoanService {
+  usecase BorrowCopy(copy: CopyId, member: MemberId): LoanId = Loan.open(copy: copy, member: member)
+  usecase RenewLoan(loan: LoanId): Int = Loan[loan].renew()
+  usecase WriteOff(loan: LoanId)
+}
+```
+
+`Loan[loan].renew()` runs the command `renew` on the `Loan` whose identity is `loan`; `Loan.open(...)`
+calls a factory, which takes no selector. Arguments are named, evaluated over the use case's
+parameters, and must fit the behavior's parameters, optionality included (`KOI1216` to `KOI1223`).
+With the C# `application` layer, a bound use case sends the behavior's request to its generated
+handler; an unbound one (`WriteOff` above) is delegated to a handler you write, and the build warns
+`KOI1702`. The other code targets do not emit a binding yet and say so with `KOI1701`.
 
 ### 15.2.2 Read models
 

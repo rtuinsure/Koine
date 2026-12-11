@@ -51,6 +51,14 @@ public interface IEmitter
     /// </summary>
     IReadOnlySet<EmitConstruct> UnsupportedConstructs => EmitConstructs.None;
 
+    /// <summary>
+    /// Whether this target's application layer hands an unbound use case to a handler it does not
+    /// generate, so that one has to be written (<c>KOI1702</c>). A target says so itself: it is not
+    /// inferred from <see cref="UnsupportedConstructs"/>, which is empty for a target with no
+    /// application layer at all (the documentation and contract targets).
+    /// </summary>
+    bool DelegatesUnboundUseCases => false;
+
     /// <summary>Emits source files for the whole model.</summary>
     IReadOnlyList<EmittedFile> Emit(KoineModel model);
 

@@ -202,6 +202,15 @@ public static class DiagnosticCodes
     public const string VerbAnnotationArgument = "KOI1213";
     public const string VersionAnnotationOnCommand = "KOI1214";
     public const string UnboundRouteToken = "KOI1215";
+    // Use-case bindings: `usecase X(...) = Target[instance].behavior(args)`.
+    public const string UseCaseUnknownTarget = "KOI1216";
+    public const string UseCaseUnknownBehavior = "KOI1217";
+    public const string UseCaseArgMismatch = "KOI1218";
+    public const string UseCaseArgType = "KOI1219";
+    public const string UseCaseInstanceSelector = "KOI1220";
+    public const string UseCaseResultMismatch = "KOI1221";
+    public const string UseCaseRepositoryOperation = "KOI1222";
+    public const string UseCaseBindingParentheses = "KOI1223";
 
     // ---- Multi-file, imports, modules (KOI1300–1399) ----------------------
     public const string UnknownContext = "KOI1301";
@@ -262,6 +271,12 @@ public static class DiagnosticCodes
     public const string ConstructUnsupportedByTarget = "KOI1701";
     public const string ConditionalAssignmentUnsupportedByTarget = "KOI1703";
     public const string NumericOperationUnsupportedByTarget = "KOI1704";
+
+    /// <summary>
+    /// A use case the target could implement is left unbound while the build emits the application
+    /// layer, so the generated service delegates it to a handler the model's author has to write.
+    /// </summary>
+    public const string UnboundUseCaseNeedsHandler = "KOI1702";
 
     // ---- Extension manifests, koine-extension.json (KOI5000–5099) ---------
     // Raised by Extensions/ExtensionManifestValidator and ExtensionLoader (issue #1937), not by the
@@ -451,6 +466,14 @@ public static class DiagnosticCodes
             [VerbAnnotationArgument] = D(VerbAnnotationArgument, "An HTTP verb annotation ('@get'/'@post'/'@put'/'@delete'/'@patch') was given an argument; a verb is a bare marker and the argument would be discarded.", DiagnosticCategory.Cqrs, DiagnosticSeverity.Error),
             [VersionAnnotationOnCommand] = D(VersionAnnotationOnCommand, "A command or factory carries a '@since'/'@deprecated' evolution annotation; those apply to type declarations, and neither is one, so it would be discarded.", DiagnosticCategory.Cqrs, DiagnosticSeverity.Error),
             [UnboundRouteToken] = D(UnboundRouteToken, "A '@route' template names a '{token}' that binds to nothing: no parameter/criterion of the declaration is named after it, and (for a command) it is not 'id' either. A query and a factory have no identity fallback at all.", DiagnosticCategory.Cqrs, DiagnosticSeverity.Warning),
+            [UseCaseUnknownTarget] = D(UseCaseUnknownTarget, "A use-case binding names a target that is not an aggregate (or the root entity of one) declared in the use case's own context.", DiagnosticCategory.Cqrs, DiagnosticSeverity.Error),
+            [UseCaseUnknownBehavior] = D(UseCaseUnknownBehavior, "A use-case binding names a command or factory its target aggregate does not declare.", DiagnosticCategory.Cqrs, DiagnosticSeverity.Error),
+            [UseCaseArgMismatch] = D(UseCaseArgMismatch, "A use-case binding's arguments do not match the bound behaviour's parameters (missing, unknown or duplicated).", DiagnosticCategory.Cqrs, DiagnosticSeverity.Error),
+            [UseCaseArgType] = D(UseCaseArgType, "A use-case binding argument's value type is incompatible with the bound behaviour's parameter.", DiagnosticCategory.Cqrs, DiagnosticSeverity.Error),
+            [UseCaseInstanceSelector] = D(UseCaseInstanceSelector, "A use-case binding's instance selector is wrong: a command needs one typed as the aggregate's identity, and a factory takes none.", DiagnosticCategory.Cqrs, DiagnosticSeverity.Error),
+            [UseCaseResultMismatch] = D(UseCaseResultMismatch, "A use case declares a result its bound behaviour does not produce: a command yields its own result (or nothing), a factory yields the new aggregate's identity.", DiagnosticCategory.Cqrs, DiagnosticSeverity.Error),
+            [UseCaseRepositoryOperation] = D(UseCaseRepositoryOperation, "A use-case binding needs a repository operation the aggregate's repository does not expose: 'getById' for a command, 'add' for a factory.", DiagnosticCategory.Cqrs, DiagnosticSeverity.Error),
+            [UseCaseBindingParentheses] = D(UseCaseBindingParentheses, "A use-case binding is written without parentheses: a binding is a call, so even a behaviour that takes no arguments is written 'Target[id].behavior()'.", DiagnosticCategory.Cqrs, DiagnosticSeverity.Error),
 
             // ---- Multi-file, imports, modules --------------------------------
             [UnknownContext] = D(UnknownContext, "An import or qualified reference names a context that is not declared.", DiagnosticCategory.MultiFile, DiagnosticSeverity.Error),
@@ -509,6 +532,7 @@ public static class DiagnosticCodes
             [ConditionalAssignmentUnsupportedByTarget] = D(ConditionalAssignmentUnsupportedByTarget, "The model assigns a field conditionally ('field -> value when condition') and the chosen target does not implement conditional assignment. Unlike a construct that is left out (KOI1701), the assignment would be emitted unconditionally, so the build is refused, and the refusal cannot be suppressed or lowered. Write 'field -> if condition then value else field' (not for a field a 'states' block governs: that value is not checked against the state machine), or build a target that implements it.", DiagnosticCategory.Targets, DiagnosticSeverity.Error),
             [NumericOperationUnsupportedByTarget] = D(NumericOperationUnsupportedByTarget, "The model uses a numeric operation on a single value (abs, min, max or clamp) and the chosen target does not implement it yet. An expression cannot be left out of the generated code, so the build stops; see the target feature matrix.", DiagnosticCategory.Targets, DiagnosticSeverity.Error),
             [ConstructUnsupportedByTarget] = D(ConstructUnsupportedByTarget, "The model uses a construct (or the build requests an option) that the chosen target cannot emit yet, so it is left out of the generated code; promote it to an error with --strict-target or diagnostics.KOI1701 = error.", DiagnosticCategory.Targets, DiagnosticSeverity.Warning),
+            [UnboundUseCaseNeedsHandler] = D(UnboundUseCaseNeedsHandler, "A use case is not bound to an aggregate behavior while the build emits the application layer for a target that implements bindings, so the generated application service delegates it to a handler that is not generated; write that handler (and, unless the build uses MediatR, which finds it by scanning, name it where the application layer is registered), or bind the use case. Set diagnostics.KOI1702 = none once the handler exists.", DiagnosticCategory.Targets, DiagnosticSeverity.Warning),
 
             // ---- Extension manifests -----------------------------------------
             [ExtensionIdMismatch] = D(ExtensionIdMismatch, "An extension manifest's 'id' is not lowercase kebab-case (^[a-z0-9][a-z0-9-]*$) or does not equal the extension's folder name.", DiagnosticCategory.Extensions, DiagnosticSeverity.Error),

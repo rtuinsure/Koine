@@ -432,7 +432,18 @@ public sealed partial class DocsEmitter
                           .Append(string.Join(", ", uc.Parameters.Select(p => $"{p.Name}: {KoineType(p.Type)}")))
                           .Append(')')
                           .Append(uc.ReturnType is not null ? $": {KoineType(uc.ReturnType)}" : string.Empty)
-                          .Append("`\n");
+                          .Append('`');
+                        if (uc.Binding is { } b)
+                        {
+                            // The bound behaviour, in model syntax: what this use case does.
+                            sb.Append(" — invokes `").Append(b.TargetType)
+                              .Append(b.Instance is not null ? $"[{Describe(b.Instance)}]" : string.Empty)
+                              .Append('.').Append(b.BehaviorName).Append('(')
+                              .Append(string.Join(", ", b.Args.Select(a => $"{a.Parameter}: {Describe(a.Value)}")))
+                              .Append(")`");
+                        }
+
+                        sb.Append('\n');
                     }
                 }
             }

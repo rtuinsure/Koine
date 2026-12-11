@@ -2212,3 +2212,26 @@ static Koine.Compiler.Ast.BuiltinOps.IsNumericCallShape(Koine.Compiler.Ast.CallE
 static Koine.Compiler.Ast.BuiltinOps.NumericCallArity(string! name) -> int
 static readonly Koine.Compiler.Ast.BuiltinOps.NumericCallOps -> System.Collections.Generic.IReadOnlySet<string!>!
 static readonly Koine.Compiler.Ast.BuiltinOps.NumericMemberOps -> System.Collections.Generic.IReadOnlySet<string!>!
+Koine.Compiler.Ast.BehaviorCall
+Koine.Compiler.Ast.BehaviorCall.Args.get -> System.Collections.Generic.IReadOnlyList<Koine.Compiler.Ast.PolicyArg!>!
+Koine.Compiler.Ast.BehaviorCall.Args.init -> void
+Koine.Compiler.Ast.BehaviorCall.BehaviorName.get -> string!
+Koine.Compiler.Ast.BehaviorCall.BehaviorName.init -> void
+Koine.Compiler.Ast.BehaviorCall.HasParentheses.get -> bool
+Koine.Compiler.Ast.BehaviorCall.HasParentheses.init -> void
+Koine.Compiler.Ast.BehaviorCall.Instance.get -> Koine.Compiler.Ast.Expr?
+Koine.Compiler.Ast.BehaviorCall.Instance.init -> void
+Koine.Compiler.Ast.BehaviorCall.TargetType.get -> string!
+Koine.Compiler.Ast.BehaviorCall.TargetType.init -> void
+Koine.Compiler.Ast.BehaviorCall.BehaviorCall(string! TargetType, Koine.Compiler.Ast.Expr? Instance, string! BehaviorName, System.Collections.Generic.IReadOnlyList<Koine.Compiler.Ast.PolicyArg!>! Args) -> void
+Koine.Compiler.Ast.UseCaseDecl.Binding.get -> Koine.Compiler.Ast.BehaviorCall?
+Koine.Compiler.Ast.UseCaseDecl.Binding.init -> void
+const Koine.Compiler.Diagnostics.DiagnosticCodes.UseCaseUnknownTarget = "KOI1216" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.UseCaseUnknownBehavior = "KOI1217" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.UseCaseArgMismatch = "KOI1218" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.UseCaseArgType = "KOI1219" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.UseCaseInstanceSelector = "KOI1220" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.UseCaseResultMismatch = "KOI1221" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.UseCaseRepositoryOperation = "KOI1222" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.UseCaseBindingParentheses = "KOI1223" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.UnboundUseCaseNeedsHandler = "KOI1702" -> string!

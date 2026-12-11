@@ -27,6 +27,9 @@ public enum EmitConstruct
     /// <summary>An application-service use case [A02].</summary>
     UseCase,
 
+    /// <summary>A use case's binding to the command or factory it invokes [A10].</summary>
+    UseCaseBinding,
+
     /// <summary>A <c>policy</c> reacting to an event [A05].</summary>
     Policy,
 
