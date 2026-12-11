@@ -24,25 +24,40 @@ public sealed class ExprDescriber : ExprVisitor<string>
     protected override string VisitLiteral(LiteralExpr n) =>
         n.Kind == LiteralKind.String ? $"\"{n.Text}\"" : n.Text;
 
-    protected override string VisitMemberAccess(MemberAccessExpr n) => $"{Visit(n.Target)}.{n.MemberName}";
+    protected override string VisitMemberAccess(MemberAccessExpr n) =>
+        $"{Operand(n.Target, ExprPrecedence.Postfix)}.{n.MemberName}";
 
     protected override string VisitCall(CallExpr n) =>
-        $"{Visit(n.Target)}.{n.Method}({string.Join(", ", n.Args.Select(Visit))})";
+        $"{Operand(n.Target, ExprPrecedence.Postfix)}.{n.Method}({string.Join(", ", n.Args.Select(Visit))})";
+
+    /// <summary>
+    /// An operand keeps the parentheses its position needs, which the model does not store:
+    /// <c>(a - b).abs</c> must not print as <c>a - b.abs</c>, nor <c>(a - b) * 2</c> as
+    /// <c>a - b * 2</c>; each is a different formula.
+    /// </summary>
+    private string Operand(Expr operand, int minimum) => ExprPrecedence.Wrap(operand, Visit(operand), minimum);
 
     protected override string VisitLambda(LambdaExpr n) => $"{n.Parameter} => {Visit(n.Body)}";
 
     protected override string VisitConditional(ConditionalExpr n) =>
-        $"if {Visit(n.Condition)} then {Visit(n.Then)} else {Visit(n.Else)}";
+        $"if {Operand(n.Condition, ExprPrecedence.Conditional)} then {Operand(n.Then, ExprPrecedence.Conditional)} else {Operand(n.Else, ExprPrecedence.Conditional)}";
 
-    protected override string VisitCoalesce(CoalesceExpr n) => $"{Visit(n.Left)} ?? {Visit(n.Right)}";
+    protected override string VisitCoalesce(CoalesceExpr n) =>
+        $"{Operand(n.Left, ExprPrecedence.Coalesce)} ?? {Operand(n.Right, ExprPrecedence.Coalesce + 1)}";
 
-    protected override string VisitUnary(UnaryExpr n) => n.Op.Symbol() + Visit(n.Operand);
+    protected override string VisitUnary(UnaryExpr n) => n.Op.Symbol() + Operand(n.Operand, ExprPrecedence.Unary);
 
-    protected override string VisitBinary(BinaryExpr n) => $"{Visit(n.Left)} {n.Op.Symbol()} {Visit(n.Right)}";
+    protected override string VisitBinary(BinaryExpr n)
+    {
+        var level = ExprPrecedence.Of(n);
+        return $"{Operand(n.Left, level)} {n.Op.Symbol()} {Operand(n.Right, level + 1)}";
+    }
 
-    protected override string VisitMatch(MatchExpr n) => $"{Visit(n.Target)} matches /{n.Pattern}/";
+    protected override string VisitMatch(MatchExpr n) =>
+        $"{Operand(n.Target, ExprPrecedence.Additive)} matches /{n.Pattern}/";
 
-    protected override string VisitGuard(GuardExpr n) => $"{Visit(n.Body)} when {Visit(n.Condition)}";
+    protected override string VisitGuard(GuardExpr n) =>
+        $"{Operand(n.Body, ExprPrecedence.Conditional)} when {Operand(n.Condition, ExprPrecedence.Conditional)}";
 
     protected override string VisitLet(LetExpr n) =>
         $"let {string.Join(", ", n.Bindings.Select(b => $"{b.Name} = {Visit(b.Value)}"))} in {Visit(n.Body)}";

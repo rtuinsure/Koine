@@ -56,6 +56,14 @@ public enum EmitConstruct
 
     /// <summary>The <c>--source-maps</c> debug info [O07].</summary>
     SourceMaps,
+
+    /// <summary>
+    /// A numeric operation on a single value: <c>x.abs</c>, <c>a.min(b)</c>, <c>a.max(b)</c>,
+    /// <c>x.clamp(low, high)</c> [T24]. Unlike the constructs above, an expression cannot be left out
+    /// of the generated code, so a use of one on a target that lacks it is an ERROR (<c>KOI1704</c>),
+    /// never the <c>KOI1701</c> notice.
+    /// </summary>
+    NumericOperation,
 }
 
 /// <summary>Helpers for <see cref="EmitConstruct"/> declarations.</summary>

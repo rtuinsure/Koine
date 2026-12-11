@@ -578,6 +578,12 @@ internal sealed class ScenarioInterpreter
                 case "isBlank":
                     return target is ScenarioValue.Text bt ? new ScenarioValue.Bool(string.IsNullOrWhiteSpace(bt.Value))
                         : new ScenarioValue.Unknown("isBlank needs a string");
+                case "abs" when target is ScenarioValue.Num number:
+                    // The smallest Int has no positive counterpart. The emitted code overflows there,
+                    // so this reports an overflow too, not a value the compiled model cannot produce.
+                    return number.IsInteger && number.Value == int.MinValue
+                        ? new ScenarioValue.Unknown("arithmetic overflow")
+                        : new ScenarioValue.Num(Math.Abs(number.Value), number.IsInteger);
                 case "isPresent":
                     return new ScenarioValue.Bool(target is not ScenarioValue.Absent and not ScenarioValue.Unknown);
                 case "isNone":
@@ -604,6 +610,9 @@ internal sealed class ScenarioInterpreter
                 case "any":
                 case "none":
                     return EvalQuantifier(n.Method, target, n.Args);
+
+                case "min" or "max" or "clamp" when BuiltinOps.IsNumericCallShape(n):
+                    return EvalNumericCall(n.Method, target, n.Args);
 
                 case "min":
                 case "max":
@@ -688,6 +697,38 @@ internal sealed class ScenarioInterpreter
                     : sawIndeterminate ? new ScenarioValue.Unknown("indeterminate none")
                     : new ScenarioValue.Bool(true)
             };
+        }
+
+        /// <summary>
+        /// A numeric call on a single value: <c>a.min(b)</c>, <c>a.max(b)</c>, and
+        /// <c>x.clamp(low, high)</c>, which is <c>low.max(x.min(high))</c>.
+        /// </summary>
+        private ScenarioValue EvalNumericCall(string method, ScenarioValue target, IReadOnlyList<Expr> args)
+        {
+            if (target is not ScenarioValue.Num x || args.Count != BuiltinOps.NumericCallArity(method))
+            {
+                return new ScenarioValue.Unknown($"{method} needs a number and {BuiltinOps.NumericCallArity(method)} numeric argument(s)");
+            }
+
+            var values = new List<ScenarioValue.Num>(args.Count);
+            foreach (Expr arg in args)
+            {
+                if (Visit(arg) is not ScenarioValue.Num value)
+                {
+                    return new ScenarioValue.Unknown($"{method} needs numeric arguments");
+                }
+
+                values.Add(value);
+            }
+
+            bool integral = x.IsInteger && values.All(v => v.IsInteger);
+            decimal result = method switch
+            {
+                "min" => Math.Min(x.Value, values[0].Value),
+                "max" => Math.Max(x.Value, values[0].Value),
+                _ => Math.Max(values[0].Value, Math.Min(x.Value, values[1].Value)),
+            };
+            return new ScenarioValue.Num(result, integral);
         }
 
         private ScenarioValue EvalMinMax(string method, ScenarioValue target, IReadOnlyList<Expr> args)

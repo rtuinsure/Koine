@@ -33,6 +33,24 @@ public class R17GbnfExportTests
         gbnf.ShouldNotBeNullOrWhiteSpace();
     }
 
+    /// <summary>
+    /// A percent literal is one lexer token (<c>PercentLiteral</c>), so the exported grammar needs its
+    /// own terminal for it: without one a constrained decoder could never write <c>12%</c>, and a
+    /// model the compiler accepts would be outside the exported language.
+    /// </summary>
+    [Fact]
+    public void Exported_grammar_accepts_a_percent_literal()
+    {
+        string gbnf = GbnfExporter.Export();
+
+        gbnf.ShouldContain("percent ::=");
+        GbnfMatcher.Accepts(gbnf, "context C {\n  value Rate {\n    ipt: Decimal = 12%\n    half: Decimal = 0.5%\n  }\n}\n")
+            .ShouldBeTrue();
+        // The sign belongs to the token: with a space it is not a percent literal at all.
+        GbnfMatcher.Accepts(gbnf, "context C {\n  value Rate {\n    ipt: Decimal = 12 %\n  }\n}\n")
+            .ShouldBeFalse();
+    }
+
     [Fact]
     public void Export_defines_a_root_rule()
     {

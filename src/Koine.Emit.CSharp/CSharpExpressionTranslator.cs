@@ -1300,6 +1300,13 @@ internal sealed class CSharpExpressionTranslator
             case "isBlank":
                 sb.Append("string.IsNullOrWhiteSpace(").Append(t).Append(')');
                 return;
+            // Numeric op on a single value. System.Math is spelled out: the using-collector does not
+            // key off `Math`, and the overloads cover both int and decimal.
+            // Only on a receiver known to be an Int or a Decimal: by name alone `abs` could be a member
+            // the resolver cannot see, and that stays a plain member access (the default below).
+            case "abs" when IsNumericReceiver(ma.Target):
+                sb.Append("System.Math.Abs(").Append(t).Append(')');
+                return;
             // Optional presence checks.
             case "isPresent":
                 sb.Append(t).Append(" is not null");
@@ -1313,6 +1320,13 @@ internal sealed class CSharpExpressionTranslator
                 return;
         }
     }
+
+    /// <summary>
+    /// True when <paramref name="receiver"/> is known to be an Int or a Decimal, which is what makes
+    /// <c>.abs</c>, <c>.min(b)</c>, <c>.max(b)</c> and <c>.clamp(low, high)</c> the numeric built-ins.
+    /// </summary>
+    private bool IsNumericReceiver(Expr receiver) =>
+        _resolver.Infer(receiver, EffectiveScope()) is { } type && BuiltinOps.IsNumeric(type.Name);
 
     private void WriteCall(CallExpr call, NameMode mode, StringBuilder sb)
     {
@@ -1341,6 +1355,22 @@ internal sealed class CSharpExpressionTranslator
                 return;
             case "none":
                 sb.Append('!').Append(t).Append(".Any(").Append(RenderLambda(call, mode)).Append(')');
+                return;
+            // Numeric calls on a single value. An Int argument beside a Decimal one converts
+            // implicitly, so the decimal overload is chosen exactly as Koine's promotion rule says.
+            // Only on a receiver known to be numeric: a spec named `clamp`, `min` or `max` on another
+            // type keeps its own lowering (the default below).
+            case "min" when BuiltinOps.IsNumericCallShape(call) && IsNumericReceiver(call.Target):
+                sb.Append("System.Math.Min(").Append(t).Append(", ").Append(Render(call.Args[0], mode)).Append(')');
+                return;
+            case "max" when BuiltinOps.IsNumericCallShape(call) && IsNumericReceiver(call.Target):
+                sb.Append("System.Math.Max(").Append(t).Append(", ").Append(Render(call.Args[0], mode)).Append(')');
+                return;
+            case "clamp" when IsNumericReceiver(call.Target):
+                // low.max(x.min(high)), not System.Math.Clamp: that one throws when low > high, and
+                // Koine's clamp is total (the result is then `low`).
+                sb.Append("System.Math.Max(").Append(Render(call.Args[0], mode)).Append(", System.Math.Min(")
+                  .Append(t).Append(", ").Append(Render(call.Args[1], mode)).Append("))");
                 return;
             case "min":
                 WriteMinMax(call, t, mode, sb, isMin: true);

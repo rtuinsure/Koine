@@ -493,8 +493,10 @@ C# it emits in the [**feature catalogue**](https://atypical-consulting.github.io
 <br />
 
 **Expression sublanguage** — small and pure (no statements, no I/O): comparisons (`== != < <= > >=`),
-arithmetic (`+ - * /`), logical (`&& || !`), member access (`lines.isEmpty`), regex `matches /…/`, a
-`when` guard, identifiers, and literals.
+arithmetic (`+ - * /`), numeric operations on a single value (`x.abs`, `a.min(b)`, `a.max(b)`,
+`x.clamp(low, high)`; C# target only for now), logical (`&& || !`), member access (`lines.isEmpty`),
+regex `matches /…/`, a `when` guard, identifiers, and literals, including a percent literal (`20%` is
+the Decimal `0.20`).
 
 **Primitive type mapping (Koine → C#):**
 

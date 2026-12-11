@@ -174,12 +174,14 @@ public static class GbnfExporter
         ("argument", "lambda | expression"),
         ("lambda", "soft-name ws \"=>\" ws expression"),
         ("primary", "literal | expr-name | \"(\" ws expression ws \")\""),
-        ("literal", "decimal | int | string | bool"),
+        ("literal", "percent | decimal | int | string | bool"),
 
         // ---- Terminals (mirroring KoineLexer.g4) --------------------------
         ("ident", "[a-zA-Z_] [a-zA-Z0-9_]*"),
         ("int", "[0-9]+"),
         ("decimal", "[0-9]+ \".\" [0-9]+"),
+        // A percent literal is one token, with no space before the sign (lexer PercentLiteral).
+        ("percent", "[0-9]+ (\".\" [0-9]+)? \"%\""),
         ("bool", "\"true\" | \"false\""),
         ("string", "[\"] ([^\"\\\\] | [\\\\] .)* [\"]"),
         // The regex literal: opened and closed by `/`, one token (lexer REGEX_MODE). The body excludes

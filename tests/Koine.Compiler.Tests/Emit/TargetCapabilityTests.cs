@@ -26,6 +26,7 @@ public class TargetCapabilityTests
         ["T15"] = [EmitConstruct.StateMachine],
         ["T17"] = [EmitConstruct.Specification],
         ["T18"] = [EmitConstruct.DomainService],
+        ["T24"] = [EmitConstruct.NumericOperation],
         ["A02"] = [EmitConstruct.UseCase],
         ["A05"] = [EmitConstruct.Policy],
         ["A08"] = [EmitConstruct.Subscriber],
@@ -46,6 +47,12 @@ public class TargetCapabilityTests
         EmitConstruct.DomainService, EmitConstruct.UseCase, EmitConstruct.Policy, EmitConstruct.Subscriber,
         EmitConstruct.AclTranslator,
     ];
+
+    /// <summary>
+    /// Constructs a target cannot leave out, so a use of one is refused with its own error (ADR 0037)
+    /// instead of the <c>KOI1701</c> notice the two lists above are about.
+    /// </summary>
+    private static readonly EmitConstruct[] RefusedConstructs = [EmitConstruct.NumericOperation];
 
     private static readonly EmitterRegistry Registry = new(BuiltInEmitterProviders.All);
 
@@ -218,7 +225,7 @@ public class TargetCapabilityTests
         var result = new KoineCompiler().Compile(
             [new SourceFile("c.koi", src)], emitter, DiagnosticFilterOptions.None, options);
 
-        var optionConstructs = Enum.GetValues<EmitConstruct>().Except(ModelConstructs);
+        var optionConstructs = Enum.GetValues<EmitConstruct>().Except(ModelConstructs).Except(RefusedConstructs);
         Koi1701(result).Select(d => Enum.Parse<EmitConstruct>(d.Properties!["construct"])).Order()
             .ShouldBe(emitter.UnsupportedConstructs.Intersect(optionConstructs).Order());
     }
@@ -266,6 +273,134 @@ public class TargetCapabilityTests
 
         useCases.Count.ShouldBe(3);
         useCases.Select(d => d.File).Distinct().Count().ShouldBe(3);
+    }
+
+    // ------------------------------------------------------------------
+    // Numeric operations on a single value (ADR 0037): refused, never left out
+    // ------------------------------------------------------------------
+
+    private const string NumericOperationModel =
+        "context Pricing {\n" +
+        "  value Reading {\n" +
+        "    abs: Decimal\n" +
+        "  }\n" +
+        "  aggregate Quotes root Quote {\n" +
+        "    entity Quote identified by QuoteId {\n" +
+        "      net: Decimal\n" +
+        "      reading: Reading\n" +
+        "      lines: List<Decimal>\n" +
+        "      spread: Decimal = net.abs\n" +
+        "      capped: Decimal = net.clamp(0, 5000)\n" +
+        "      declared: Decimal = reading.abs\n" +
+        "      smallest: Decimal = lines.min(l => l)\n" +
+        "      rate: Decimal = 20%\n" +
+        "    }\n" +
+        "  }\n" +
+        "}\n";
+
+    private static List<Diagnostic> Koi1704(CompileResult result) =>
+        result.Diagnostics.Where(d => d.Code == DiagnosticCodes.NumericOperationUnsupportedByTarget).ToList();
+
+    [Theory]
+    [MemberData(nameof(Targets))]
+    public void A_numeric_operation_is_emitted_or_refused_never_left_out(string target)
+    {
+        var emitter = Create(target);
+        var result = new KoineCompiler().Compile([new SourceFile("pricing.koi", NumericOperationModel)], emitter);
+
+        if (emitter.UnsupportedConstructs.Contains(EmitConstruct.NumericOperation))
+        {
+            // An error with no flag set: an expression cannot be dropped from the output.
+            result.Success.ShouldBeFalse();
+            result.Files.ShouldBeEmpty();
+            var refused = Koi1704(result);
+            refused.ShouldAllBe(d => d.Severity == DiagnosticSeverity.Error && d.Properties!["target"] == target);
+
+            // Exactly the two built-in uses, in source order. Not `reading.abs` (a declared member
+            // named abs), not the collection aggregate `lines.min(l => l)`, not the percent literal.
+            refused.Select(d => (d.Line, d.Column, d.Properties!["operation"])).ShouldBe([(10, 25, "abs"), (11, 25, "clamp")]);
+            refused[0].Message.ShouldContain($"'{target}'");
+            refused[0].Properties!["construct"].ShouldBe(nameof(EmitConstruct.NumericOperation));
+        }
+        else
+        {
+            result.Success.ShouldBeTrue(string.Join("\n", result.Diagnostics));
+            Koi1704(result).ShouldBeEmpty();
+        }
+
+        // Never the "left out of the generated code" notice.
+        Koi1701(result).Where(d => d.Properties!["construct"] == nameof(EmitConstruct.NumericOperation)).ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// The refusal is not a notice: a severity override or a <c>koine:disable</c> comment that could
+    /// lower it would send the model on to an emitter with no lowering for the operation.
+    /// </summary>
+    [Theory]
+    [InlineData("none")]
+    [InlineData("warning")]
+    [InlineData("info")]
+    public void The_numeric_refusal_cannot_be_lowered_by_configuration(string severity)
+    {
+        var overrides = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [DiagnosticCodes.NumericOperationUnsupportedByTarget] = severity,
+        };
+        var result = new KoineCompiler().Compile(
+            NumericOperationModel, new PythonEmitter(), new DiagnosticFilterOptions(overrides));
+
+        result.Success.ShouldBeFalse();
+        result.Files.ShouldBeEmpty();
+        Koi1704(result).Count.ShouldBe(2);
+        Koi1704(result).ShouldAllBe(d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void The_numeric_refusal_cannot_be_disabled_by_a_comment()
+    {
+        var disabled = NumericOperationModel
+            .Replace("= net.abs\n", "= net.abs // koine:disable KOI1704\n", StringComparison.Ordinal)
+            .Replace("= net.clamp(0, 5000)\n", "= net.clamp(0, 5000) // koine:disable KOI1704\n", StringComparison.Ordinal);
+        disabled.ShouldNotBe(NumericOperationModel);
+        var result = new KoineCompiler().Compile(disabled, new PythonEmitter());
+
+        result.Success.ShouldBeFalse();
+        Koi1704(result).Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public void The_numeric_refusal_follows_the_declared_capabilities_not_the_target_name()
+    {
+        var sources = new[] { new SourceFile("pricing.koi", NumericOperationModel) };
+
+        // The stub emits through the Rust backend, which has no lowering for these and would throw:
+        // the refusal is what stops the build before that.
+        var refused = new KoineCompiler().Compile(sources, new StubEmitter(EmitConstruct.NumericOperation));
+        Koi1704(refused).Count.ShouldBe(2);
+        refused.Files.ShouldBeEmpty();
+
+        Koi1704(new KoineCompiler().Compile(sources, new CSharpEmitter())).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Only_csharp_implements_numeric_operations_for_now()
+    {
+        MatrixTargets.Where(t => !Create(t).UnsupportedConstructs.Contains(EmitConstruct.NumericOperation))
+            .ShouldBe(["csharp"]);
+    }
+
+    [Fact]
+    public void A_percent_literal_needs_nothing_from_a_target()
+    {
+        const string src = "context C {\n  value Rate {\n    share: Decimal = 17.5%\n  }\n}\n";
+
+        foreach (var target in MatrixTargets)
+        {
+            var result = new KoineCompiler().Compile([new SourceFile("c.koi", src)], Create(target));
+
+            result.Success.ShouldBeTrue($"{target}: {string.Join("\n", result.Diagnostics)}");
+            string.Concat(result.Files.Select(f => f.Contents)).ShouldContain("0.175", Case.Sensitive, target);
+        }
     }
 
     /// <summary>A target whose only gaps are the given constructs (it emits through the Rust backend).</summary>
