@@ -1590,6 +1590,15 @@ internal sealed class ExpressionChecker
         }
     }
 
+    /// <summary>
+    /// The type <paramref name="value"/> has where a <paramref name="target"/> is expected, read the
+    /// way every assignment check here reads it: a bare enum member is the target's own enum when
+    /// that enum declares it (several enums may share a member name), and a read the same expression
+    /// guards with <c>isPresent</c> is present (<see cref="EffectiveType"/>). Reports nothing.
+    /// </summary>
+    internal TypeRef? TypeWhereExpected(Expr value, TypeRef target, TypeScope scope) =>
+        ResolveEnumOperand(value, target, scope) ?? EffectiveType(value, scope);
+
     /// <summary>Validates an emit payload value against the event field's declared type.</summary>
     public void CheckEmitArg(Expr value, TypeRef field, string eventName, string fieldName, TypeScope scope)
     {

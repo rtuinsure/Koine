@@ -78,7 +78,7 @@ public sealed partial class CSharpEmitter
         // Query handlers (one per query object), projecting via the emitted read-model mapper.
         foreach (QueryDecl query in ctx.Types.OfType<QueryDecl>())
         {
-            EmitQueryHandler(emit, files, registrations, ns, query, ctx);
+            EmitQueryHandler(emit, files, registrations, ns, query, ctx, index);
         }
 
         // I<Service> implementations (one per service with use cases). An unbound use case gets a
@@ -225,7 +225,7 @@ public sealed partial class CSharpEmitter
         {
             sb.Append("\n");
             sb.Append(Indent).Append(Indent).Append(Indent)
-              .Append("?? ").Append(ThrowNotFound(root.Name, $"request.{idProp}")).Append(";\n");
+              .Append("?? ").Append(ThrowNotFound(index, ContextOf(ns), root, $"request.{idProp}")).Append(";\n");
         }
 
         if (plainResult is not null)
@@ -677,7 +677,7 @@ public sealed partial class CSharpEmitter
     /// Application-layer query handler and the Api-layer endpoint so the two never disagree on which
     /// queries wrap their result per the not-found policy (nullable/result).
     /// </summary>
-    private static (string Plural, string Criterion, string Root)? ResolveByIdentityQuery(QueryDecl query, ContextNode ctx)
+    private static (string Plural, string Criterion, EntityDecl Root)? ResolveByIdentityQuery(QueryDecl query, ContextNode ctx)
     {
         if (query.ResultType.Name == ModelIndex.ListTypeName)
         {
@@ -701,7 +701,7 @@ public sealed partial class CSharpEmitter
         Param? idCriterion = query.Criteria.FirstOrDefault(c => c.Type.Name == root.IdentityName);
         return idCriterion is null
             ? null
-            : (Pluralize(root.Name), CSharpNaming.ToPascalCase(idCriterion.Name), root.Name);
+            : (Pluralize(root.Name), CSharpNaming.ToPascalCase(idCriterion.Name), root);
     }
 
     /// <summary>
@@ -716,7 +716,8 @@ public sealed partial class CSharpEmitter
         List<AppRegistration> registrations,
         string ns,
         QueryDecl query,
-        ContextNode ctx)
+        ContextNode ctx,
+        ModelIndex index)
     {
         var isList = query.ResultType.Name == ModelIndex.ListTypeName;
         var resultName = isList ? query.ResultType.Element!.Name : query.ResultType.Name;
@@ -725,7 +726,7 @@ public sealed partial class CSharpEmitter
 
         // Resolve the by-identity load: a single result over a read model whose source is an aggregate
         // root, with exactly one criterion typed as that root's identity.
-        (string Plural, string Criterion, string Root)? byId = ResolveByIdentityQuery(query, ctx);
+        (string Plural, string Criterion, EntityDecl Root)? byId = ResolveByIdentityQuery(query, ctx);
 
         // The by-identity load honors the not-found policy (W1): nullable ⇒ this handler returns its
         // read model nullably and yields null on a miss; result ⇒ it returns a Result<RM> and yields
@@ -763,7 +764,7 @@ public sealed partial class CSharpEmitter
             {
                 sb.Append("\n");
                 sb.Append(Indent).Append(Indent).Append(Indent)
-                  .Append("?? ").Append(ThrowNotFound(b.Root, $"query.{b.Criterion}")).Append(";\n");
+                  .Append("?? ").Append(ThrowNotFound(index, ContextOf(ns), b.Root, $"query.{b.Criterion}")).Append(";\n");
             }
             var projected = $"aggregate.To{resultName}()";
             sb.Append(Indent).Append(Indent).Append("return ")
@@ -1110,10 +1111,22 @@ public sealed partial class CSharpEmitter
         var context = ns;
         var parameters = uc.Parameters.Select(p => new Member(p.Name, p.Type, null)).ToList();
         var translator = new CSharpExpressionTranslator(index, parameters, enumMemberToType, context: context, options: _options);
-        string Render(Expr value, TypeRef? target = null) => translator.TranslateTopLevel(
-            value,
-            CSharpExpressionTranslator.NameMode.Parameter,
-            target is not null && index.Classify(context, target.Name) == TypeKind.Enum ? target.Name : null);
+        var resolver = new TypeResolver(index, context);
+        TypeScope scope = TypeScope.FromParams(uc.Parameters, index);
+        string Render(Expr value, TypeRef? target = null)
+        {
+            var rendered = translator.TranslateTopLevel(
+                value,
+                CSharpExpressionTranslator.NameMode.Parameter,
+                target is not null && index.Classify(context, target.Name) == TypeKind.Enum ? target.Name : null);
+
+            // The validator accepted this value for a target that is always present, so a value whose
+            // declared type is optional was narrowed by a guard in the same expression
+            // (`if d.isPresent then d else 0`). C# still types it `T?`; unwrap it for the request.
+            return target is { IsOptional: false } && resolver.Infer(value, scope) is { IsOptional: true }
+                ? $"({rendered} ?? throw new System.InvalidOperationException(\"narrowed by isPresent\"))"
+                : rendered;
+        }
 
         // Named arguments, in the request record's own order: the identity to load (a command only),
         // then the behaviour's parameters as declared. The model's argument order is irrelevant.
@@ -1124,7 +1137,7 @@ public sealed partial class CSharpEmitter
         var requestArgs = new List<string>();
         if (bound.Command is not null)
         {
-            requestArgs.Add($"{CSharpNaming.CommandIdProperty(bound.Command)}: {Render(bound.Binding.Instance!)}");
+            requestArgs.Add($"{CSharpNaming.CommandIdProperty(bound.Command)}: {Render(bound.Binding.Instance!, new TypeRef(bound.Root.IdentityName))}");
         }
 
         foreach (Param p in targetParams)
@@ -1148,7 +1161,7 @@ public sealed partial class CSharpEmitter
         }
 
         CommandHandlerShape shape = ShapeOfCommandHandler(bound.Root, bound.Command, ctx, typeMapper);
-        var miss = ThrowNotFound(bound.Root.Name, Render(bound.Binding.Instance!));
+        var miss = ThrowNotFound(index, ContextOf(ns), bound.Root, Render(bound.Binding.Instance!));
         switch (_options.NotFound)
         {
             case CSharpNotFound.Result:
