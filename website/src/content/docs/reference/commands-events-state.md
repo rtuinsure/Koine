@@ -118,7 +118,15 @@ The body of a command runs in a fixed order:
 1. **`requires` preconditions** — each becomes a guard that throws `DomainInvariantViolationException` with
    your message *before* any mutation.
 2. **`field -> value` transitions** — straight assignments. Assigning a field that an enum `states` block
-   governs also injects the legal-transition guard.
+   governs also injects the legal-transition guard. **`field -> value when condition`** is a *conditional
+   assignment*: the field is assigned only when the condition holds and otherwise keeps its value, and
+   the legal-transition guard runs only when the assignment does. The condition must be a `Bool` that is
+   always present (`KOI0510`). A factory's `field <- value` cannot be conditional (`KOI0509`): a new
+   aggregate has no earlier value to keep. C# and Python implement the form; every other target refuses
+   a model that uses it (`KOI1703`, which cannot be suppressed) — see the
+   [target feature matrix](/Koine/reference/target-feature-matrix/). `field -> if condition then value
+   else field` builds everywhere, but its value is not a literal state, so on a `states` field it gets
+   no legal-transition guard.
 3. **`emit Evt(...)`** — records a domain event (see [§11.5](#115-domain-events)); **`publish Evt(...)`** records
    an integration event on the root's separate `IntegrationEvents` collection instead.
 4. **Post-transition invariant re-check** — every aggregate invariant is evaluated again, so a command can

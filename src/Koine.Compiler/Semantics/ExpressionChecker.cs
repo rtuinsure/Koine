@@ -1354,23 +1354,35 @@ internal sealed class ExpressionChecker
     }
 
     /// <summary>
-    /// Validates a state-transition value against the target field's type: the
-    /// value's identifiers/ops are checked, a bare enum member is resolved against
-    /// the field's enum, and an incompatible or unsafely-optional value is reported.
-    /// </summary>
-    /// <summary>
     /// Checks the condition of a conditional assignment (<c>field -&gt; value when condition</c>) is a
-    /// Bool. The condition's own operands are checked with the value, by <see cref="CheckTransitionValue"/>.
+    /// Bool that is always present. The condition's own operands are checked with the value, by
+    /// <see cref="CheckTransitionValue"/>.
     /// </summary>
     public void CheckAssignmentCondition(Expr condition, string fieldName, TypeScope scope)
     {
-        if (_resolver.Infer(condition, scope) is { } type && !TypeResolver.IsBool(type))
+        if (_resolver.Infer(condition, scope) is not { } type)
+        {
+            return;
+        }
+
+        if (!TypeResolver.IsBool(type))
         {
             Report(DiagnosticCodes.AssignmentConditionNotBoolean,
                 $"the condition of the assignment to '{fieldName}' is '{FullName(type)}', not a Bool", condition);
         }
+        else if (type.IsOptional)
+        {
+            // An absent condition neither holds nor fails, so "assign or keep" has no answer for it.
+            Report(DiagnosticCodes.AssignmentConditionNotBoolean,
+                $"the condition of the assignment to '{fieldName}' is an optional Bool, which may be absent; give it a fallback with '??'", condition);
+        }
     }
 
+    /// <summary>
+    /// Validates a state-transition value against the target field's type: the
+    /// value's identifiers/ops are checked, a bare enum member is resolved against
+    /// the field's enum, and an incompatible or unsafely-optional value is reported.
+    /// </summary>
     public void CheckTransitionValue(Expr value, TypeRef field, string fieldName, TypeScope scope)
     {
         Check(value, scope, field);

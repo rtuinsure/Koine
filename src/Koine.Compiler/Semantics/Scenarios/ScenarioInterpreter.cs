@@ -27,6 +27,11 @@ internal sealed class ScenarioInterpreter
     private readonly IReadOnlyDictionary<string, AstPrinter> _printers;
     private readonly List<string> _notes = new();
 
+    // Which conditional assignments of the body ran (true) or were skipped (false), by statement. One
+    // whose condition could not be evaluated has no entry. Keyed by reference: two statements of a body
+    // may be equal as records.
+    private readonly Dictionary<Transition, bool> _conditionalRan = new(ReferenceEqualityComparer.Instance);
+
     private EntityDecl _entity = null!;
     private string? _entityContext;
     private HashSet<string> _memberNames = new(StringComparer.Ordinal);
@@ -50,6 +55,22 @@ internal sealed class ScenarioInterpreter
     public static ScenarioResult Run(
         SemanticModel sema, Scenario scenario, IReadOnlyDictionary<string, string>? sourcesByFile = null) =>
         new ScenarioInterpreter(sema, sourcesByFile).RunCore(scenario);
+
+    /// <summary>
+    /// Decides, statement by statement, which conditional assignments (<c>field -&gt; value when
+    /// condition</c>) of <paramref name="scenario"/>'s operation run: each condition is evaluated against
+    /// the state the statements before it left. A statement whose condition could not be evaluated, or
+    /// that a failed precondition kept from being reached, has no entry. The scenario executor uses this
+    /// to report the assignments the emitted code actually made, which the state before and after the
+    /// whole command cannot tell apart. Never throws.
+    /// </summary>
+    internal static IReadOnlyDictionary<Transition, bool> ConditionalAssignmentsThatRan(
+        SemanticModel sema, Scenario scenario)
+    {
+        var interpreter = new ScenarioInterpreter(sema, sourcesByFile: null);
+        interpreter.RunCore(scenario);
+        return interpreter._conditionalRan;
+    }
 
     private ScenarioResult RunCore(Scenario s)
     {
@@ -290,6 +311,11 @@ internal sealed class ScenarioInterpreter
                         if (t.GetCondition() is { } condition)
                         {
                             CheckOutcome holds = Outcome(Eval(condition, env));
+                            if (holds != CheckOutcome.Indeterminate)
+                            {
+                                _conditionalRan[t] = holds == CheckOutcome.Passed;
+                            }
+
                             if (holds == CheckOutcome.Failed)
                             {
                                 break; // the field keeps its value: no transition happened
