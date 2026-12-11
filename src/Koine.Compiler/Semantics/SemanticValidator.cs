@@ -1263,18 +1263,6 @@ public sealed class SemanticValidator
 
         TypeScope scope = TypeScope.FromParams(uc.Parameters, index);
 
-        // The expressions are checked whatever else is wrong, so a typo in an argument is reported
-        // alongside a typo in the target rather than hidden behind it.
-        if (binding.Instance is not null)
-        {
-            checker.Check(binding.Instance, scope);
-        }
-
-        foreach (PolicyArg arg in binding.Args)
-        {
-            checker.Check(arg.Value, scope);
-        }
-
         // Resolved against THIS context's aggregates only, by aggregate name or root-entity name. Each
         // emitter generates the application layer per context, over that context's unit of work, and
         // enumerates the same list — so the validator accepts exactly what an emitter can wire.
@@ -1282,6 +1270,26 @@ public sealed class SemanticValidator
             string.Equals(a.Name, binding.TargetType, StringComparison.Ordinal)
             || string.Equals(a.RootEntity()?.Name, binding.TargetType, StringComparison.Ordinal));
         EntityDecl? root = aggregate?.RootEntity();
+
+        // The expressions are checked whatever else is wrong, so a typo in an argument is reported
+        // alongside a typo in the target rather than hidden behind it. Each is checked against the type
+        // its place expects where that is known, so an enum member several enums declare resolves to
+        // the parameter's enum anywhere in the value (a branch of an `if`), as it does in a command body.
+        IReadOnlyList<Param>? expectedParams = root is null
+            ? null
+            : root.Commands.FirstOrDefault(c => string.Equals(c.Name, binding.BehaviorName, StringComparison.OrdinalIgnoreCase))?.Parameters
+              ?? root.Factories.FirstOrDefault(f => string.Equals(f.Name, binding.BehaviorName, StringComparison.OrdinalIgnoreCase))?.Parameters;
+        if (binding.Instance is not null)
+        {
+            checker.Check(binding.Instance, scope, root is null ? null : new TypeRef(root.IdentityName));
+        }
+
+        foreach (PolicyArg arg in binding.Args)
+        {
+            checker.Check(arg.Value, scope,
+                expectedParams?.FirstOrDefault(p => string.Equals(p.Name, arg.Parameter, StringComparison.Ordinal))?.Type);
+        }
+
         if (aggregate is null || root is null)
         {
             var reason = index.TryGetDecl(ctx.Name, binding.TargetType, out _)
@@ -1324,7 +1332,7 @@ public sealed class SemanticValidator
             }
             else
             {
-                TypeRef? selected = resolver.Infer(binding.Instance, scope);
+                TypeRef? selected = checker.TypeWhereExpected(binding.Instance, identity, scope);
                 if (selected is not null && !Fits(selected, identity))
                 {
                     diagnostics.Add(Diagnostic.Error(DiagnosticCodes.UseCaseInstanceSelector,
@@ -1363,7 +1371,7 @@ public sealed class SemanticValidator
                 continue;
             }
 
-            TypeRef? valueType = resolver.Infer(arg.Value, scope);
+            TypeRef? valueType = checker.TypeWhereExpected(arg.Value, paramType, scope);
             if (valueType is not null && !Fits(valueType, paramType))
             {
                 diagnostics.Add(Diagnostic.Error(DiagnosticCodes.UseCaseArgType,

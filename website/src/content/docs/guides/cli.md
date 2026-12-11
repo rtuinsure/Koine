@@ -123,7 +123,7 @@ sub-options:
 - `--app-mapping plain|mapperly` — mapping strategy (`mapperly` reserved for source-generated mapping).
 - `--app-dispatch-events` — dispatch recorded domain events after the commit (see below).
 - `--app-handler-result void|aggregate|readModel` — what a command handler returns (`void` by default). `readModel` falls back to the aggregate when the root has no read model. Only commands with no declared return type are affected.
-- `--app-not-found throw|nullable|result` — how a handler treats a missing aggregate (`throw` by default). `result` is what causes `Koine.Runtime.Result<T>` to be emitted. The mode also applies to by-identity query handlers.
+- `--app-not-found throw|nullable|result` — how a handler treats a missing aggregate (`throw` by default). `result` is what causes `Koine.Runtime.Result<T>` to be emitted. The mode also applies to by-identity query handlers. Under `nullable`, a command whose own result is optional (`command peek(): Int?`) returns `null` as a result, so its handler throws `AggregateNotFoundException` on a miss, and its generated endpoint answers 200 for the `null` and 404 for the exception.
 
 With the layer **off** (the default), the emitted C# is byte-identical to before. A `usecase` can
 be bound to the aggregate behavior it invokes (`usecase Renew(loan: LoanId): Int = Loan[loan].renew()`,

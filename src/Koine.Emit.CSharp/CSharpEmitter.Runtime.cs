@@ -1,4 +1,5 @@
 using System.Text;
+using Koine.Compiler.Ast;
 using Koine.Compiler.Emit;
 
 namespace Koine.Compiler;
@@ -241,13 +242,20 @@ public sealed partial class CSharpEmitter
 
     /// <summary>
     /// The <c>throw</c> expression for a missing aggregate. <paramref name="identity"/> is a C#
-    /// expression of the root's identity type; its wrapped <c>Value</c> is what the message shows,
-    /// because an identity type has no <c>ToString</c> of its own and would print as its type name.
+    /// expression of the root's identity type. For an identity type Koine generates, its wrapped
+    /// <c>Value</c> is what the message shows, because that type has no <c>ToString</c> of its own and
+    /// would print as its type name. An identity the model declares as a value object has no
+    /// <c>Value</c>, so it is passed as it is.
     /// </summary>
-    private static string ThrowNotFound(string rootName, string identity)
+    private static string ThrowNotFound(ModelIndex index, string context, EntityDecl root, string identity)
     {
+        if (DeclaredIdentityValueObject.IsDeclaredIn(index, context, root.IdentityName))
+        {
+            return $"throw new {NotFoundException}(\"{root.Name}\", {identity})";
+        }
+
         var simple = identity.All(c => char.IsLetterOrDigit(c) || c is '_' or '.');
-        return $"throw new {NotFoundException}(\"{rootName}\", {(simple ? identity : $"({identity})")}.Value)";
+        return $"throw new {NotFoundException}(\"{root.Name}\", {(simple ? identity : $"({identity})")}.Value)";
     }
 
     /// <summary>

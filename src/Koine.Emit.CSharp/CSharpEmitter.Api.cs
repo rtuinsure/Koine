@@ -124,8 +124,13 @@ public sealed partial class CSharpEmitter
         var returnsValue = cmd.ReturnType is not null
             || _options.HandlerResult is CSharpHandlerResult.Aggregate or CSharpHandlerResult.ReadModel
             || _options.NotFound is CSharpNotFound.Nullable or CSharpNotFound.Result;
+        // The one exception is the handler's own (CommandHandlerShape.NullIsAResult): under the nullable
+        // policy a command whose result is optional returns null as a RESULT and throws on a miss, so
+        // the endpoint answers 200 for the null and 404 for the exception, not the other way round.
+        var nullIsAResult = _options.NotFound == CSharpNotFound.Nullable && cmd.ReturnType is { IsOptional: true };
         WriteMutationEndpoint(body, info.Verb, "MapPost", info.Route, behavior, returnsValue,
-            _options.NotFound, info.AuthRole, info.TokenBindings, CSharpNaming.CommandIdProperty(cmd), typeMapper, index);
+            nullIsAResult ? CSharpNotFound.Throw : _options.NotFound, info.AuthRole, info.TokenBindings,
+            CSharpNaming.CommandIdProperty(cmd), typeMapper, index, missIsThrown: nullIsAResult);
         return true;
     }
 
@@ -172,9 +177,12 @@ public sealed partial class CSharpEmitter
     /// general value object) stays unbound with an explanatory comment; an <c>Unbound</c> binding is
     /// KOI1215's concern, not this method's. Zero bindings ⇒ output byte-identical to pre-#1748.</para>
     /// </summary>
+    /// <param name="missIsThrown">The handler throws <c>AggregateNotFoundException</c> on a miss although
+    /// the build chose a not-found policy that answers 404: the endpoint catches it and answers 404.</param>
     private void WriteMutationEndpoint(StringBuilder body, string verb, string conventionalMapMethod, string route,
         string behavior, bool returnsValue, CSharpNotFound miss, string? authRole,
-        IReadOnlyList<RouteTokenBinding> bindings, string identityProperty, CSharpTypeMapper typeMapper, ModelIndex index)
+        IReadOnlyList<RouteTokenBinding> bindings, string identityProperty, CSharpTypeMapper typeMapper, ModelIndex index,
+        bool missIsThrown = false)
     {
         var requestType = behavior + "Request";
         var i2 = Indent + Indent;
@@ -191,7 +199,18 @@ public sealed partial class CSharpEmitter
 
         var requestExpr = rebinds.Count > 0 ? $"request with {{ {string.Join(", ", rebinds)} }}" : "request";
         var call = _options.ApplicationMediatr ? $"mediator.Send({requestExpr}, ct)" : $"handler.HandleAsync({requestExpr}, ct)";
-        if (!returnsValue)
+        if (missIsThrown)
+        {
+            var i4 = i3 + Indent;
+            body.Append(i3).Append("try\n").Append(i3).Append("{\n");
+            body.Append(i4).Append("var result = await ").Append(call).Append(";\n");
+            body.Append(i4).Append(HttpResultFor(miss));
+            body.Append(i3).Append("}\n");
+            body.Append(i3).Append("catch (").Append(NotFoundException).Append(")\n").Append(i3).Append("{\n");
+            body.Append(i4).Append("return Results.NotFound();\n");
+            body.Append(i3).Append("}\n");
+        }
+        else if (!returnsValue)
         {
             body.Append(i3).Append("await ").Append(call).Append(";\n");
             body.Append(i3).Append("return Results.Ok();\n");
