@@ -1656,7 +1656,8 @@ public sealed class SemanticValidator
                 }
                 else if (ev is not null)
                 {
-                    TypeRef? valueType = resolver.Infer(arg.Value, eventScope);
+                    // A value that is or holds a `??` refused with KOI0230 is not judged again (P32, D19).
+                    TypeRef? valueType = checker.HoldsRefusedCoalesce(arg.Value) ? null : resolver.Infer(arg.Value, eventScope);
                     if (valueType is not null && !MemberAnalysis.IsAssignable(valueType, paramType, index, resolver.Context))
                     {
                         var (expects, got) = checker.Names(paramType, valueType, full: false, optional: false);

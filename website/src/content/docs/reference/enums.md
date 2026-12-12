@@ -313,9 +313,16 @@ target type is not obvious from context — or you simply prefer to be explicit 
 
 Resolution also flows from the **expected type** of the surrounding expression, not just a sibling
 operand. In a comparison whose other side is itself a bare member, or in a `??`/conditional branch
-feeding an enum-typed slot, the expected enum type disambiguates the bare member the same way. Only
-when no operand and no expected type pins the enum does Koine report the ambiguity (`KOI0213`) and
-ask you to qualify.
+feeding an enum-typed slot, the expected enum type disambiguates the bare member the same way. A
+comparison operand is read as the other operand's enum wherever the member sits in it, so
+`(let y = Cancelled in y) == status` and `(if late then Cancelled else Cancelled) == status` are
+`OrderStatus` comparisons whichever enum is declared last; a `contains` argument is read as the
+collection's element enum, and the fallback after `??` as the enum before it. Only when no operand and
+no expected type pins the enum does Koine report the ambiguity (`KOI0213`, for a `let` and an `if`
+alike, as in `(let y = Cancelled in y) == Cancelled`) and ask you to qualify. A branch of an `if` is
+read the same way, as the other branch's enum: `if late then (let y = Cancelled in y) else Draft` is an
+`OrderStatus`. A member bound by a `let` outside the comparison, `let x = Cancelled in x == status`, is
+still typed by declaration order, since the binding is typed before its use is seen (known defect D24 in the fork's specs).
 
 :::tip
 Enum defaults read the same way: `status: OrderStatus = Draft` uses the bare member because the

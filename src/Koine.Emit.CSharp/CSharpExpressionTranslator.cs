@@ -850,22 +850,58 @@ internal sealed class CSharpExpressionTranslator
                 break;
 
             case ConditionalExpr cond:
+                {
+                    // Each branch is written with the other branch's concrete enum, or else the expected
+                    // enum, as the checker types it (P32, D23): in `if u then (let y = Active in y) else
+                    // Draft` the `let` is a Status, whichever enum declaring `Active` comes last.
+                    var thenEnum = ConcreteEnumName(cond.Else) ?? _expectedEnum;
+                    var elseEnum = ConcreteEnumName(cond.Then) ?? _expectedEnum;
+                    sb.Append('(');
+                    Write(cond.Condition, mode, sb);
+                    sb.Append(" ? ");
+                    WithExpectedEnum(thenEnum, () => Write(cond.Then, mode, sb));
+                    sb.Append(" : ");
+                    WithExpectedEnum(elseEnum, () => Write(cond.Else, mode, sb));
+                    sb.Append(')');
+                    break;
+                }
+
+            case CoalesceExpr co when OperandType(co.Left) is { IsOptional: false } never:
+                // P32, D18: a left side that is never absent makes the fallback unreachable, and C# refuses
+                // `??` on a non-nullable value type (CS0019), so only the left side is written, as the Java,
+                // PHP and Rust targets write it. Its type is the checker's: the left operand of `??` is
+                // never a checked read (P29), so `amt ?? 0` inside `if amt.isPresent` keeps its `??`. An
+                // Int joined with a Decimal fallback is a Decimal (TypeResolver.VisitCoalesce), so it is
+                // widened to keep the arithmetic it takes part in decimal.
                 sb.Append('(');
-                Write(cond.Condition, mode, sb);
-                sb.Append(" ? ");
-                Write(cond.Then, mode, sb);
-                sb.Append(" : ");
-                Write(cond.Else, mode, sb);
+                if (never.Name == "Int" && OperandType(co) is { Name: "Decimal" })
+                {
+                    sb.Append("(decimal)(");
+                    Write(co.Left, mode, sb);
+                    sb.Append(')');
+                }
+                else
+                {
+                    Write(co.Left, mode, sb);
+                }
+
                 sb.Append(')');
                 break;
 
             case CoalesceExpr co:
-                sb.Append('(');
-                Write(co.Left, mode, sb);
-                sb.Append(" ?? ");
-                Write(co.Right, mode, sb);
-                sb.Append(')');
-                break;
+                {
+                    sb.Append('(');
+                    Write(co.Left, mode, sb);
+                    sb.Append(" ?? ");
+
+                    // The fallback is written as the left side's enum, as the checker types it (P32, D19):
+                    // `sp ?? (let y = Active in y)` is a Status wherever it stands.
+                    TypeRef? left = AsExpectedEnum(co.Left, OperandType(co.Left));
+                    var fallbackEnum = left is not null && _index.Classify(Context, left.Name) == TypeKind.Enum ? left.Name : null;
+                    WithExpectedEnum(fallbackEnum ?? _expectedEnum, () => Write(co.Right, mode, sb));
+                    sb.Append(')');
+                    break;
+                }
 
             case MemberAccessExpr ma when IsCheckedNullableRead(ma):
                 {
@@ -968,12 +1004,7 @@ internal sealed class CSharpExpressionTranslator
         // A bare enum member several enums declare is rendered as the expected enum's own (the hint the
         // checker types it with, P28); the delegate must return that enum too, not the one the member
         // name resolves to without a hint.
-        if (_expectedEnum is not null && bodyType is not null && bodyType.Name != _expectedEnum
-            && _index.Classify(Context, bodyType.Name) == TypeKind.Enum
-            && _resolver.Infer(let, EffectiveScope(), new TypeRef(_expectedEnum))?.Name == _expectedEnum)
-        {
-            bodyType = bodyType with { Name = _expectedEnum };
-        }
+        bodyType = AsExpectedEnum(let, bodyType);
 
         var ret = bodyType is not null ? new CSharpTypeMapper(_index, _options).Map(bodyType) : "object";
 
@@ -1002,8 +1033,11 @@ internal sealed class CSharpExpressionTranslator
             sb.Append("var ").Append(EmittedLocalName(b.Name)).Append(" = ");
             sb.Append(Render(b.Value, mode));
             sb.Append("; ");
-            // Register only AFTER rendering the value (the value must not see itself).
-            PushLocal(b.Name, _resolver.Infer(b.Value, EffectiveScope()));
+            // Register only AFTER rendering the value (the value must not see itself). The local takes the
+            // type its value is written as, with the expected enum as the hint, as the checker binds it
+            // (P28): `let y = Active in if y == Draft then y else Active` binds a Status for a Status
+            // target, so the `if` reads `y` as the concrete branch it is (P32, D23).
+            PushLocal(b.Name, _resolver.Infer(b.Value, EffectiveScope(), _expectedEnum is null ? null : new TypeRef(_expectedEnum)));
             pushed.Add((b.Name, wasPresent, prevType, hadRename, priorRename));
         }
 
@@ -1613,11 +1647,43 @@ internal sealed class CSharpExpressionTranslator
         sb.Append(')');
     }
 
-    /// <summary>The nullable C# type a guarded value has, or <c>null</c> when its type is not known here.</summary>
+    /// <summary>
+    /// The nullable C# type a guarded value has, or <c>null</c> when its type is not known here. A body
+    /// whose own type cannot pick an enum (a bare member several enums declare) takes the expected enum,
+    /// the one its member is written with (P32, D21): <c>Active when u</c> for a <c>Status?</c> is a
+    /// <c>Status?</c>, not the <c>Phase?</c> declared last.
+    /// </summary>
     private string? GuardedType(Expr body) =>
-        OperandType(body) is { } type
+        AsExpectedEnum(body, OperandType(body)) is { } type
             ? new CSharpTypeMapper(_index, _options).Map(type with { IsOptional = true })
             : null;
+
+    /// <summary>
+    /// The enum <paramref name="expr"/> is whatever enum it is read with, or <c>null</c> when it is not an
+    /// enum or its enum is only the guess a bare shared member gives (<see cref="TypeResolver.ConcreteEnum"/>),
+    /// typed with the locals in scope.
+    /// </summary>
+    private string? ConcreteEnumName(Expr expr) =>
+        _resolver.ConcreteEnum(expr, EffectiveScope()) is { } type && _index.Classify(Context, type.Name) == TypeKind.Enum
+            ? type.Name
+            : null;
+
+    /// <summary>
+    /// <paramref name="type"/>, the type of <paramref name="expr"/>, as the expected enum when the
+    /// expression's own type is only the guess a bare shared member gives without a hint and the expected
+    /// enum is one the expression can be (P28, P32): the enum its members are written with.
+    /// </summary>
+    private TypeRef? AsExpectedEnum(Expr expr, TypeRef? type)
+    {
+        if (_expectedEnum is not null && type is not null && type.Name != _expectedEnum
+            && _index.Classify(Context, type.Name) == TypeKind.Enum
+            && _resolver.Infer(expr, EffectiveScope(), new TypeRef(_expectedEnum))?.Name == _expectedEnum)
+        {
+            return type with { Name = _expectedEnum };
+        }
+
+        return type;
+    }
 
     /// <summary>
     /// The C# spelling of the service class a call is made on: its simple name where the expression is
