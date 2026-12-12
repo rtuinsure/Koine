@@ -46,3 +46,17 @@ koine --version
 
 Pack again with a new version (`0.252.1-fixes.2`, ...) after the branch changes: NuGet caches a
 package by its id and version, and does not read a rebuilt package with a version it has seen.
+
+## The version scheme
+
+`0.252.1-fixes.<n>`: the upstream release the branch is built on, its patch number plus one, and
+`-fixes.<n>`, where `<n>` goes up by one each time the branch is packed after a change. It is
+never packed as `0.252.0`: a clean restore, or a machine without the local source, would then
+take upstream's 0.252.0 from nuget.org with none of the fixes, and nothing would say so. A
+version only this branch makes fails to restore instead.
+
+| Version | Packed from | Notes |
+|---|---|---|
+| `0.252.1-fixes.1` | `09cafbae` | The five fixes above. Pinned by domain-validation (`dotnet-tools.json` and its project files), whose test suite runs on it. |
+
+When a release holds every fix, the projects that use this go back to the plain release version.
