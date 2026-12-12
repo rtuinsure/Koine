@@ -30,13 +30,12 @@ done
 Then, in the project that uses Koine:
 
 ```bash
-# A local source, for this project only (writes its nuget.config).
-dotnet new nugetconfig            # only if the project has no nuget.config yet
-dotnet nuget add source "<full path to koine-packages>" --name koine-fixes --configfile nuget.config
+# The local source, once per machine, for the user (no path lands in a project's files).
+dotnet nuget add source "<full path to koine-packages>" --name koine-local
 
-# The library packages.
-dotnet add <project> package Koine.Compiler --version 0.252.1-fixes.1
-dotnet add <project> package Koine.Emit.CSharp --version 0.252.1-fixes.1
+# The library packages, pinned exactly ([...]), so no other version is ever taken in their place.
+dotnet add <project> package Koine.Compiler --version "[0.252.1-fixes.1]"
+dotnet add <project> package Koine.Emit.CSharp --version "[0.252.1-fixes.1]"
 
 # The `koine` command, as a local tool (`install` instead of `update` if the tool manifest
 # does not list koine.cli yet).
@@ -46,3 +45,18 @@ koine --version
 
 Pack again with a new version (`0.252.1-fixes.2`, ...) after the branch changes: NuGet caches a
 package by its id and version, and does not read a rebuilt package with a version it has seen.
+
+## The version scheme
+
+`0.252.1-fixes.<n>`: the upstream release the branch is built on, its patch number plus one, and
+`-fixes.<n>`, where `<n>` goes up by one each time the branch is packed after a change. A fork
+build never carries an upstream version number: a different 0.252.0, from another machine's
+folder, the package cache or a later nuget.org release (nuget.org has none yet), would be taken
+in its place without the fixes, and nothing would say so. A version only this branch makes,
+pinned exactly, fails to restore instead.
+
+| Version | Packed from | Notes |
+|---|---|---|
+| `0.252.1-fixes.1` | `09cafbae` | The five fixes above. Pinned by domain-validation (`dotnet-tools.json` and its project files), whose test suite runs on it. |
+
+When a release holds every fix, the projects that use this go back to the plain release version.
