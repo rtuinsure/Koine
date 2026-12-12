@@ -30,13 +30,12 @@ done
 Then, in the project that uses Koine:
 
 ```bash
-# A local source, for this project only (writes its nuget.config).
-dotnet new nugetconfig            # only if the project has no nuget.config yet
-dotnet nuget add source "<full path to koine-packages>" --name koine-fixes --configfile nuget.config
+# The local source, once per machine, for the user (no path lands in a project's files).
+dotnet nuget add source "<full path to koine-packages>" --name koine-local
 
-# The library packages.
-dotnet add <project> package Koine.Compiler --version 0.252.1-fixes.1
-dotnet add <project> package Koine.Emit.CSharp --version 0.252.1-fixes.1
+# The library packages, pinned exactly ([...]), so no other version is ever taken in their place.
+dotnet add <project> package Koine.Compiler --version "[0.252.1-fixes.1]"
+dotnet add <project> package Koine.Emit.CSharp --version "[0.252.1-fixes.1]"
 
 # The `koine` command, as a local tool (`install` instead of `update` if the tool manifest
 # does not list koine.cli yet).
@@ -50,10 +49,11 @@ package by its id and version, and does not read a rebuilt package with a versio
 ## The version scheme
 
 `0.252.1-fixes.<n>`: the upstream release the branch is built on, its patch number plus one, and
-`-fixes.<n>`, where `<n>` goes up by one each time the branch is packed after a change. It is
-never packed as `0.252.0`: a clean restore, or a machine without the local source, would then
-take upstream's 0.252.0 from nuget.org with none of the fixes, and nothing would say so. A
-version only this branch makes fails to restore instead.
+`-fixes.<n>`, where `<n>` goes up by one each time the branch is packed after a change. A fork
+build never carries an upstream version number: a different 0.252.0, from another machine's
+folder, the package cache or a later nuget.org release (nuget.org has none yet), would be taken
+in its place without the fixes, and nothing would say so. A version only this branch makes,
+pinned exactly, fails to restore instead.
 
 | Version | Packed from | Notes |
 |---|---|---|
