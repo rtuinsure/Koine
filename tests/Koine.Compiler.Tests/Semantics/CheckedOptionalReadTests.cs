@@ -532,11 +532,15 @@ public class CheckedOptionalReadTests
         // requires, judged in the order the generated code runs
         { "requires then read", "requires amt.isPresent \"a\"\n        total -> amt", null },
         { "requires then reassign then read", "requires amt.isPresent \"a\"\n        amt -> other\n        total -> amt", DiagnosticCodes.OptionalAssignedToNonOptional },
-        { "reassign then requires then read", "amt -> other\n        requires amt.isPresent \"a\"\n        total -> amt", DiagnosticCodes.OptionalAssignedToNonOptional },
+        // Since P30 (D15) a requires is written before every assignment, so this order is refused.
+        { "reassign then requires then read", "amt -> other\n        requires amt.isPresent \"a\"\n        total -> amt", DiagnosticCodes.StatementOutOfOrder },
         { "requires then read then reassign", "requires amt.isPresent \"a\"\n        total -> amt\n        amt -> other", null },
-        { "requires then emit then reassign", "requires amt.isPresent \"a\"\n        emit Priced(v: amt)\n        amt -> other", DiagnosticCodes.EmitPayloadMismatch },
-        { "assign then emit then reassign (#1840)", "amt -> 5\n        emit Priced(v: amt)\n        amt -> other", DiagnosticCodes.EmitPayloadMismatch },
-        { "assign then publish (#1840)", "publish PricedOut(v: amt)\n        amt -> 5", null },
+        { "requires then reassign then emit", "requires amt.isPresent \"a\"\n        amt -> other\n        emit Priced(v: amt)", DiagnosticCodes.EmitPayloadMismatch },
+        { "assign then reassign then emit (#1840)", "amt -> 5\n        amt -> other\n        emit Priced(v: amt)", DiagnosticCodes.EmitPayloadMismatch },
+        { "assign then publish (#1840)", "amt -> 5\n        publish PricedOut(v: amt)", null },
+        // Since P30 (D15) an emit or publish written before an assignment is refused.
+        { "emit then reassign", "requires amt.isPresent \"a\"\n        emit Priced(v: amt)\n        amt -> other", DiagnosticCodes.StatementOutOfOrder },
+        { "publish then assign", "publish PricedOut(v: amt)\n        amt -> 5", DiagnosticCodes.StatementOutOfOrder },
         { "requires then assign present then read", "requires amt.isPresent \"a\"\n        amt -> 5\n        total -> amt", null },
         { "requires then conditional absent assign then read", "requires amt.isPresent \"a\"\n        amt -> other when n > 0\n        total -> amt", DiagnosticCodes.OptionalAssignedToNonOptional },
         { "requires then conditional present assign then read", "requires amt.isPresent \"a\"\n        amt -> 5 when n > 0\n        total -> amt", null },
@@ -807,8 +811,8 @@ public class CheckedOptionalReadTests
                 total -> total + amt
               }
               command later() {
-                publish PricedOut(v: amt)
                 amt -> 5
+                publish PricedOut(v: amt)
               }
         """);
 
@@ -820,8 +824,8 @@ public class CheckedOptionalReadTests
         result.Success.ShouldBeFalse();
         var refusals = result.Diagnostics.Where(d => d.Code == DiagnosticCodes.NarrowedReadUnsupportedByTarget).ToList();
         refusals.Select(d => (d.Line, d.Severity)).ShouldBe(
-            // Line 22, a publish written before the assignment it reads (#1840), is not refused: every
-            // target raises events after the assignments, so the older rules check it there too.
+            // Line 23, a publish after the assignment it reads (#1840), is not refused: every target
+            // raises events after the assignments, so the older rules check it there too.
             [(14, DiagnosticSeverity.Error), (15, DiagnosticSeverity.Error), (19, DiagnosticSeverity.Error)],
             string.Join("\n", result.Diagnostics));
         refusals.ShouldAllBe(d => d.Properties!["target"] == target && d.Properties["construct"] == nameof(EmitConstruct.NarrowedRead));
@@ -972,12 +976,19 @@ public class CheckedOptionalReadTests
             .ShouldBe([DiagnosticCodes.ConditionNotBool, DiagnosticCodes.ConditionNotBool], string.Join("\n", result.Diagnostics));
     }
 
-    // #1840: an emit is checked after the command's assignments, on every target.
+    // #1840: an emit is checked after the command's assignments, on every target. Since P30 (D15) it is
+    // also written after them: written before one, it is refused for its order (KOI0511), never as KOI1708.
     [Theory]
     [MemberData(nameof(OtherTargets))]
-    public void An_emit_before_an_assignment_is_never_refused_by_its_place(string target)
+    public void An_emit_after_an_assignment_is_never_refused_by_its_place(string target)
     {
-        const string command = """
+        const string inOrder = """
+                  command a2() {
+                    amt -> 5
+                    emit Priced(v: amt)
+                  }
+            """;
+        const string outOfOrder = """
                   command a2() {
                     emit Priced(v: amt)
                     amt -> 5
@@ -985,9 +996,13 @@ public class CheckedOptionalReadTests
             """;
         foreach (string member in new[] { "", "      x: Decimal = if amt.isPresent then amt else 0" })
         {
-            CompileResult result = CompileFor(target, Model("      amt: Decimal?", member, command));
+            CompileResult result = CompileFor(target, Model("      amt: Decimal?", member, inOrder));
             result.Diagnostics.ShouldNotContain(d => d.Code == DiagnosticCodes.NarrowedReadUnsupportedByTarget, member);
             result.Success.ShouldBeTrue(member + "\n" + string.Join("\n", result.Diagnostics));
+
+            CompileResult refused = CompileFor(target, Model("      amt: Decimal?", member, outOfOrder));
+            refused.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Code)
+                .ShouldBe([DiagnosticCodes.StatementOutOfOrder], member + "\n" + string.Join("\n", refused.Diagnostics));
         }
     }
 

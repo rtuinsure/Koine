@@ -139,6 +139,14 @@ The body of a command runs in a fixed order:
 4. **Post-transition invariant re-check** — every aggregate invariant is evaluated again, so a command can
    never leave the aggregate in a state its `invariant`s forbid.
 
+The statements are written in that order: every `requires` first, then the assignments, then every
+`emit`, `publish` and `result`. A statement written after one of a later kind is refused (`KOI0511`,
+every target), at that statement, naming the earlier statement it must precede: `requires` after an
+assignment, an assignment after an `emit`, and an `emit` before an unrelated assignment are all
+refused. Written in run order, the body reads the way it runs, so a `requires` never sees a value an
+assignment has not made yet, an `emit` or `result` always sees the assigned values, and a scenario run
+by the interpreter agrees with the generated code. A `when` on any statement does not change its place.
+
 :::note
 The `->` token (RARROW) is the **state-effect** arrow. It is used both for **transitions** in command
 bodies and `states` blocks and for [factory (§12)](/Koine/reference/factories/) field **initialization** — the

@@ -35,7 +35,7 @@ The core DDD vocabulary: types, fields, invariants, and the expression language.
 | Entity + id | `entity Product identified by ProductCode { … }` | `sealed class` with identity-only equality + a generated id value object | `Pizza`, `Order`, `KitchenTicket`, `Delivery`, `Charge` |
 | Aggregate root | `aggregate Order root Order { entity Order … }` | nested types in the context namespace; root implements `IAggregateRoot`; an `I<Root>Repository` is emitted | `Order`, `Catalog` (root `Pizza`), `Dispatch` (root `Delivery`), `Billing` (root `Charge`), `Books` (root `LedgerEntry`), `Kitchen.Line.KitchenTicket` |
 | Typed field | `name: Type` | a typed property + ctor parameter | every type |
-| Defaulted field | `status: OrderStatus = Draft` | a ctor parameter with a default value | `Order.status`, `KitchenTicket.stage` |
+| Defaulted field | `status: OrderStatus = Draft` | a ctor parameter with a default value (a scalar default must be a constant, `KOI0302`) | `Order.status`, `KitchenTicket.stage` |
 | Derived field | `lineTotal: Money = price * quantity` | a get-only **computed** property (not in the ctor) | `OrderLine.lineTotal`, `Order.total` |
 | Range invariant | `invariant amount >= 0 "…"` | a ctor guard that throws `DomainInvariantViolationException` | `Money.amount >= 0`, `OrderLine.quantity >= 1` |
 | Regex invariant | `invariant code matches /…/ "…"` | a `Regex.IsMatch` guard | `Coupon.code`, `Address.postalCode` |
@@ -63,7 +63,7 @@ See [commands, events & state](/Koine/reference/commands-events-state/).
 
 | Construct | `.koi` syntax (short) | Emits | Demo location |
 |---|---|---|---|
-| Command | `command submit() { requires …; status -> Placed; emit … }` | a mutating method that checks `requires`, applies `field -> value` transitions, re-checks invariants | `Order.place/cancel`, `Delivery.pickUp/depart/complete`, `Charge.capture/refund` |
+| Command | `command submit() { requires …; status -> Placed; emit … }` | a mutating method that checks `requires`, applies `field -> value` transitions, re-checks invariants; the statements are written in that order, then `emit`/`publish`/`result` (`KOI0511`) | `Order.place/cancel`, `Delivery.pickUp/depart/complete`, `Charge.capture/refund` |
 | Conditional assignment | `command escalate(limit: Decimal) { stage -> Review when amount > limit }` | `if (cond) { <state-machine guard>; Field = value; }` — the field keeps its value when the condition fails. C# and Python only; the other targets refuse the model (`KOI1703`) | — |
 | Command returning a value | `command cancel(): OrderId { …; result id }` | a typed method (`public <T> Name(…)`) that returns the `result` expression as its terminal statement (the create-and-return-id idiom). When that expression is *also* a whole `emit`/`publish` payload argument, **every** code target binds it to one `__result` local, so it is [evaluated exactly once](/Koine/reference/commands-events-state/#1133-returning-a-value) and the recorded payload and the returned value are the same value | — |
 | Command with an HTTP surface | `@route("/orders/{id}") @put @auth("admin") command submit { … }` | the same domain method; the overridden path/verb/authorization is read only by the `api` layer and the `openapi` target (see [API annotations](/Koine/reference/application-cqrs/#159-api-annotations)) | — |
@@ -85,7 +85,7 @@ The aggregate's only public construction path. See [factories](/Koine/reference/
 |---|---|---|---|
 | Named factory | `create open(customer: CustomerId, …) { … }` | `public static <Entity> Open(…)`: generate id, check `requires`, construct with named ctor args, emit, return | `Order.open`, `Delivery.schedule`, `Charge.authorize` |
 | Field init | `total -> lines.sum(l => l.price)` | a named ctor argument `total: <expr>` | factory bodies |
-| Auto-bind | `create open(customer: CustomerId, …)` (param name = field) | binds the matching field without an explicit `->` | `Order.open` |
+| Auto-bind | `create open(customer: CustomerId, …)` (param name = field, same type declaration) | binds the matching field without an explicit `->` | `Order.open` |
 | Creation event | `emit OrderOpened(orderId: id, …)` | records the event into `DomainEvents` after construction | factory bodies |
 | Factory-only construction | (presence of any `create`) | the all-args constructor becomes `private` | every aggregate with a factory |
 

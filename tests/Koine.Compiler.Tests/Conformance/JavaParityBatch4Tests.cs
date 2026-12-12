@@ -37,8 +37,8 @@ public class JavaParityBatch4Tests
               entity Cook identified by CookId {
                 station: Station = Grill
                 command move(to: Station) {
-                  emit CookMoved(cookId: id, to: to)
                   station -> to
+                  emit CookMoved(cookId: id, to: to)
                 }
               }
             }

@@ -449,7 +449,7 @@ public sealed partial class PhpEmitter
                 // synthetic `id` are pushed as locals and take precedence anyway).
                 value = translator.TranslateReconciled(initValue, PhpExpressionTranslator.NameMode.Parameter, expectedEnum, m.Type);
             }
-            else if (factory.Parameters.Any(p => MemberAnalysis.AutoBinds(p, m)))
+            else if (factory.Parameters.Any(p => MemberAnalysis.AutoBinds(p, m, index, translator.Context)))
             {
                 value = "$" + param;
             }

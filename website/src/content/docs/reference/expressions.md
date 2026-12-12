@@ -96,6 +96,13 @@ The atoms of every expression:
   2147483647 (`KOI1706`). A `Decimal` value can be written as a decimal literal, `3000000000.0`; an `Int`
   this large cannot be generated for C# until Koine has a 64-bit integer type. Java, Kotlin and Rust write
   `Int` as 64 bits and keep it (see [T26](/Koine/reference/target-feature-matrix/#ev-t26)).
+  The C# compiler also computes an expression made only of integer literals when it compiles, with `int`
+  rules (division truncates, and each step must fit 32 bits), so the C# target refuses such a constant
+  when any step does not fit: `65536 * 65536`, `2147483647 + 1`, `-(-2147483648)` and `7 / 2 * 1000000000`
+  are refused, `5 / 2 * 1000000000` (2000000000) is not. Only the largest part made only of literals is
+  one constant: `q + 2147483647 + 1` reads as `(q + 2147483647) + 1` and is not refused, while
+  `q + (2147483647 + 1)` is. A `Decimal` constant that does not fit C#'s `decimal` (about ±7.9e28) at some
+  step is refused the same way (`KOI1706`).
 - **Strings** — `"X"`, `", "` (double-quoted).
 - **Booleans** — `true`, `false`.
 - **Identifiers** — a field name, a factory/command parameter, or a bare enum member (resolved against the

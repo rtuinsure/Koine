@@ -683,7 +683,7 @@ public sealed partial class KotlinEmitter
                 var expectedEnum = emit.Index.Classify(m.Type.Qualifier ?? translator.Context, m.Type.Name) == TypeKind.Enum ? m.Type.Name : null;
                 args.Add(translator.TranslateReconciled(value, KotlinExpressionTranslator.NameMode.Property, expectedEnum, m.Type));
             }
-            else if (factory.Parameters.Any(p => MemberAnalysis.AutoBinds(p, m)))
+            else if (factory.Parameters.Any(p => MemberAnalysis.AutoBinds(p, m, emit.Index, translator.Context)))
             {
                 args.Add(KotlinNaming.ToMemberName(m.Name)); // auto-bound same-named parameter
             }

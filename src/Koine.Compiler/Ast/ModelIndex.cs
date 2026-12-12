@@ -196,6 +196,42 @@ public sealed class ModelIndex
     }
 
     /// <summary>
+    /// Records a constant made only of numeric literals whose value does not fit a 32-bit <c>Int</c>
+    /// (<paramref name="isDecimal"/> false) or a 96-bit <c>Decimal</c> (true) at some step of its
+    /// computation (P30, D7). Whether it can be written is the target's question, as for a wide literal.
+    /// </summary>
+    internal void NoteWideConstant(Expr constant, bool isDecimal)
+    {
+        lock (_wideConstants)
+        {
+            _wideConstants.TryAdd(constant, isDecimal);
+        }
+    }
+
+    /// <summary>
+    /// The constants that do not fit (P30, D7), in source order: each the largest such part of its
+    /// expression, so one inside another that was also noted is left out.
+    /// </summary>
+    internal IReadOnlyList<(Expr Constant, bool IsDecimal)> WideConstants
+    {
+        get
+        {
+            lock (_wideConstants)
+            {
+                var all = _wideConstants.Select(kv => (Constant: kv.Key, IsDecimal: kv.Value)).ToList();
+                return all
+                    .Where(c => !all.Any(o => !ReferenceEquals(o.Constant, c.Constant) && Contains(o.Constant.Span, c.Constant.Span)))
+                    .OrderBy(c => c.Constant.Span.File, StringComparer.Ordinal).ThenBy(c => c.Constant.Span.Offset)
+                    .ToList();
+            }
+
+            static bool Contains(SourceSpan outer, SourceSpan inner) =>
+                outer.File == inner.File && outer.Length > inner.Length
+                && inner.Offset >= outer.Offset && inner.Offset + inner.Length <= outer.Offset + outer.Length;
+        }
+    }
+
+    /// <summary>
     /// Records a read of a Guid or sequence key's <c>value</c> that is not compared with another key's
     /// value of the same kind (P27, D8). Koine has no type for it yet; whether a target can write it is
     /// the target capability check's question.
@@ -271,6 +307,7 @@ public sealed class ModelIndex
     // check) need not re-derive it. Guarded by its own lock: validation may run on several threads.
     private readonly HashSet<Expr> _numericOperations = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LiteralExpr> _wideIntegerLiterals = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Expr, bool> _wideConstants = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<MemberAccessExpr, IdentityStrategy> _untypedIdentityValues = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<CallExpr, OperationCall.Resolved> _operationCalls = new(ReferenceEqualityComparer.Instance);
 
@@ -1784,6 +1821,102 @@ public sealed class ModelIndex
         }
 
         return string.Empty;
+    }
+
+    /// <summary>
+    /// The declaration a type reference names as <paramref name="context"/> sees it (P30, D13): a
+    /// declared type through <see cref="TryGetDeclIn"/>'s ladder (the reference's own qualifier first),
+    /// or, for a generated identity, the entity that declares it by P27's rule
+    /// (<see cref="EntityDeclaringIdentityVisibleFrom"/>). <c>null</c> for a primitive, a collection or a
+    /// name the context cannot resolve: the flat, last-declaration-wins view is not consulted, so two
+    /// references are never made the same type by source order. A shared-kernel type that both partners
+    /// declare is one type, emitted once into the kernel (R14.2), so either partner's declaration stands
+    /// for the kernel owner's (<see cref="KernelDeclaration"/>).
+    /// </summary>
+    internal KoineNode? DeclarationOf(string? context, TypeRef type)
+    {
+        var where = type.Qualifier ?? context;
+        if (where is not null && TryGetDeclIn(where, type.Name, out TypeDecl decl))
+        {
+            return KernelDeclaration(decl);
+        }
+
+        return Classify(where, type.Name) == TypeKind.IdValueObject
+            ? EntityDeclaringIdentityVisibleFrom(where, type.Name)
+            : null;
+    }
+
+    /// <summary>
+    /// <paramref name="decl"/>, or, when it is a partner's declaration of a type its shared kernel holds,
+    /// the kernel owner's declaration of that type (P30, D13): <c>A &lt;-&gt; B: shared-kernel { Currency }</c>
+    /// with both declaring <c>Currency</c> makes <c>A.Currency</c> and <c>B.Currency</c> one type, as the
+    /// generated code has one. A third context's own <c>Currency</c> is still another type.
+    /// </summary>
+    private TypeDecl KernelDeclaration(TypeDecl decl)
+    {
+        if (KernelOwnerOfType(decl.Name) is not { } owner
+            || KernelNamespaceOfType(decl.Name) is not { } kernel
+            || !_kernelNamespaces.TryGetValue(kernel, out List<string>? partners)
+            || !partners.Contains(DeclaringContextOf(decl), StringComparer.Ordinal)
+            || !_declsByContext.TryGetValue(owner, out Dictionary<string, TypeDecl>? owned)
+            || !owned.TryGetValue(decl.Name, out TypeDecl? canonical))
+        {
+            return decl;
+        }
+
+        return canonical;
+    }
+
+    /// <summary>
+    /// True unless <paramref name="a"/> and <paramref name="b"/>, two references with the same name, both
+    /// resolve from <paramref name="context"/> and to different declarations (P30, D13): <c>A.Money</c> and
+    /// context <c>B</c>'s own <c>Money</c> are two types. A reference that does not resolve is compared by
+    /// its name, as before.
+    /// </summary>
+    internal bool SameDeclaration(string? context, TypeRef a, TypeRef b) =>
+        DeclarationOf(context, a) is not { } first
+        || DeclarationOf(context, b) is not { } second
+        || ReferenceEquals(first, second);
+
+    /// <summary>The context that declares the type <paramref name="type"/> names as <paramref name="context"/> sees it, or <c>null</c>.</summary>
+    internal string? DeclaringContextOf(string? context, TypeRef type) =>
+        DeclarationOf(context, type) switch
+        {
+            TypeDecl decl when DeclaringContextOf(decl) is { Length: > 0 } owner => owner,
+            _ => null,
+        };
+
+    /// <summary>
+    /// <paramref name="type"/>, written in <paramref name="declaredIn"/>, as <paramref name="seenFrom"/>
+    /// must read it (P30, D13): each named part that the two contexts resolve to different declarations
+    /// is qualified with the context that declares it, so <c>Money</c> in a type of context <c>A</c> is
+    /// <c>A.Money</c> in context <c>B</c> when <c>B</c> declares its own <c>Money</c>. A part both
+    /// contexts resolve alike is left as written, so nothing changes where nothing differs.
+    /// </summary>
+    internal TypeRef SeenFrom(TypeRef type, string? declaredIn, string? seenFrom)
+    {
+        if (declaredIn is null || seenFrom is null || string.Equals(declaredIn, seenFrom, StringComparison.Ordinal))
+        {
+            return type;
+        }
+
+        TypeRef? element = type.Element is null ? null : SeenFrom(type.Element, declaredIn, seenFrom);
+        TypeRef? value = type.Value is null ? null : SeenFrom(type.Value, declaredIn, seenFrom);
+        TypeRef result = ReferenceEquals(element, type.Element) && ReferenceEquals(value, type.Value)
+            ? type
+            : type with { Element = element, Value = value };
+        if (type.Qualifier is not null || DeclarationOf(declaredIn, type) is not { } there
+            || ReferenceEquals(there, DeclarationOf(seenFrom, type)))
+        {
+            return result;
+        }
+
+        var owner = there switch
+        {
+            TypeDecl decl => DeclaringContextOf(decl),
+            _ => string.Empty,
+        };
+        return owner.Length > 0 ? result with { Qualifier = owner } : result;
     }
 
     /// <summary>

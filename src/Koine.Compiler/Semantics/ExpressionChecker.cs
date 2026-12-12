@@ -48,6 +48,12 @@ internal sealed class ExpressionChecker
     /// </summary>
     private readonly HashSet<Expr> _lowestIntLiterals = new(ReferenceEqualityComparer.Instance);
 
+    /// <summary>
+    /// The nodes inside a constant already folded whole (P30, D7), so only the largest constant of an
+    /// expression is noted, not each part of it.
+    /// </summary>
+    private readonly HashSet<Expr> _foldedConstantParts = new(ReferenceEqualityComparer.Instance);
+
     public ExpressionChecker(
         ModelIndex index,
         TypeResolver resolver,
@@ -104,6 +110,7 @@ internal sealed class ExpressionChecker
 
             case LiteralExpr lit:
                 CheckIntegerLiteralRange(lit);
+                CheckConstantRange(lit);
                 break;
 
             case UnaryExpr u:
@@ -121,6 +128,8 @@ internal sealed class ExpressionChecker
                 {
                     _lowestIntLiterals.Add(u.Operand);
                 }
+
+                CheckConstantRange(u);
 
                 Check(u.Operand, scope);
                 CheckUnaryOperandType(u, scope);
@@ -162,6 +171,7 @@ internal sealed class ExpressionChecker
                 break;
 
             case BinaryExpr b:
+                CheckConstantRange(b);
                 if (b.Op is BinaryOp.Eq or BinaryOp.Neq)
                 {
                     MarkComparableIdentityValues(b, scope);
@@ -223,8 +233,9 @@ internal sealed class ExpressionChecker
                 TypeRef? elseType = ResolveEnumOperand(c.Else, elseCtx, scope) ?? _resolver.Infer(c.Else, scope);
                 if (thenType is not null && elseType is not null && !Compatible(thenType, elseType))
                 {
+                    var (thenName, elseName) = Names(thenType, elseType, full: false, optional: false);
                     Report(DiagnosticCodes.IncompatibleConditionalBranches,
-                        $"conditional branches have incompatible types '{thenType.Name}' and '{elseType.Name}'", c);
+                        $"conditional branches have incompatible types '{thenName}' and '{elseName}'", c);
                 }
 
                 break;
@@ -471,7 +482,8 @@ internal sealed class ExpressionChecker
         // (Subsumes the Instant rule: Instant is only comparable to Instant.)
         if (left is not null && right is not null && !Compatible(left, right))
         {
-            Report(DiagnosticCodes.IncomparableTypes, $"cannot compare '{left.Name}' with '{right.Name}'", b);
+            var (leftName, rightName) = Names(left, right, full: false, optional: false);
+            Report(DiagnosticCodes.IncomparableTypes, $"cannot compare '{leftName}' with '{rightName}'", b);
             return;
         }
 
@@ -1147,6 +1159,38 @@ internal sealed class ExpressionChecker
     }
 
     /// <summary>
+    /// Records a constant made only of numeric literals that does not fit a 32-bit <c>Int</c> or a
+    /// <c>Decimal</c> at some step (P30, D7): <c>65536 * 65536</c>, <c>2147483647 + 1</c>,
+    /// <c>-(-2147483648)</c>. Like a wide literal it is valid Koine, and Java, Kotlin and Rust write it as
+    /// a 64-bit integer; the C# target, which computes such a constant at compile time with a 32-bit
+    /// <c>int</c>, refuses it in the target capability check (<c>KOI1706</c>). Only the largest constant
+    /// is judged: its parts are skipped. A single integer literal is <see cref="CheckIntegerLiteralRange"/>'s.
+    /// </summary>
+    private void CheckConstantRange(Expr expr)
+    {
+        if (expr is LiteralExpr { Kind: not LiteralKind.Decimal } || _foldedConstantParts.Contains(expr))
+        {
+            return;
+        }
+
+        var outcome = ConstantRange.Fold(expr);
+        if (outcome == ConstantRange.Outcome.NotConstant)
+        {
+            return;
+        }
+
+        foreach (var part in NodeWalker.Descendants(expr).OfType<Expr>())
+        {
+            _foldedConstantParts.Add(part);
+        }
+
+        if (outcome is ConstantRange.Outcome.IntOverflow or ConstantRange.Outcome.DecimalOverflow)
+        {
+            _index.NoteWideConstant(expr, outcome == ConstantRange.Outcome.DecimalOverflow);
+        }
+    }
+
+    /// <summary>
     /// True when a value-object/entity arithmetic check already reported <paramref name="operand"/>
     /// itself as an invalid mismatch (#1525) — an outer check that would otherwise flag it again
     /// (via <see cref="TypeResolver"/>'s non-error best-guess type) should skip instead, since doing
@@ -1805,7 +1849,7 @@ internal sealed class ExpressionChecker
             else if (!Assignable(type, parameter.Type))
             {
                 Report(DiagnosticCodes.InvalidOperationCall,
-                    $"argument '{parameter.Name}' of '{name}' is '{FullName(type)}', which is not assignable to '{FullName(parameter.Type)}'", arg);
+                    $"argument '{parameter.Name}' of '{name}' is '{Names(type, parameter.Type).First}', which is not assignable to '{Names(type, parameter.Type).Second}'", arg);
                 ok = false;
             }
         }
@@ -1951,8 +1995,9 @@ internal sealed class ExpressionChecker
             TypeRef? element = TypeResolver.ElementOf(target);
             if (element is not null && !Compatible(argType, element))
             {
+                var (elementName, argName) = Names(element, argType, full: false, optional: false);
                 Report(DiagnosticCodes.OperationArgument,
-                    $"collection 'contains' expects an argument of type '{element.Name}', but got '{argType.Name}'", call);
+                    $"collection 'contains' expects an argument of type '{elementName}', but got '{argName}'", call);
             }
         }
         else if (target?.Name == "String" && argType.Name != "String")
@@ -2109,7 +2154,7 @@ internal sealed class ExpressionChecker
         else if (!Assignable(type, field))
         {
             Report(DiagnosticCodes.TransitionTypeMismatch,
-                $"cannot assign a value of type '{FullName(type)}' to field '{fieldName}' of type '{FullName(field)}'", value);
+                $"cannot assign a value of type '{Names(type, field).First}' to field '{fieldName}' of type '{Names(type, field).Second}'", value);
         }
     }
 
@@ -2137,7 +2182,7 @@ internal sealed class ExpressionChecker
         else if (!Assignable(type, field))
         {
             Report(DiagnosticCodes.InitializationTypeMismatch,
-                $"cannot initialize field '{fieldName}' of type '{FullName(field)}' with a value of type '{FullName(type)}'", value);
+                $"cannot initialize field '{fieldName}' of type '{Names(field, type).First}' with a value of type '{Names(field, type).Second}'", value);
         }
     }
 
@@ -2160,7 +2205,7 @@ internal sealed class ExpressionChecker
         else if (!Assignable(type, returnType))
         {
             Report(DiagnosticCodes.ServiceReturnMismatch,
-                $"operation body of type '{FullName(type)}' is not assignable to return type '{FullName(returnType)}'", body);
+                $"operation body of type '{Names(type, returnType).First}' is not assignable to return type '{Names(type, returnType).Second}'", body);
         }
     }
 
@@ -2183,7 +2228,7 @@ internal sealed class ExpressionChecker
         else if (!Assignable(type, returnType))
         {
             Report(DiagnosticCodes.CommandResultMismatch,
-                $"command '{commandName}' result of type '{FullName(type)}' is not assignable to return type '{FullName(returnType)}'", value);
+                $"command '{commandName}' result of type '{Names(type, returnType).First}' is not assignable to return type '{Names(type, returnType).Second}'", value);
         }
     }
 
@@ -2215,7 +2260,7 @@ internal sealed class ExpressionChecker
         else if (!Assignable(type, field))
         {
             Report(DiagnosticCodes.EmitPayloadMismatch,
-                $"event '{eventName}' field '{fieldName}' expects '{FullName(field)}', but got '{FullName(type)}'", value);
+                $"event '{eventName}' field '{fieldName}' expects '{Names(field, type).First}', but got '{Names(field, type).Second}'", value);
         }
     }
 
@@ -2231,16 +2276,62 @@ internal sealed class ExpressionChecker
         return t.IsOptional ? s + "?" : s;
     }
 
-    /// <summary>Symmetric comparability (for ==/!= and conditional branches): same shape or both numeric.</summary>
-    private static bool Compatible(TypeRef a, TypeRef b) =>
-        SameShape(a, b) || (TypeResolver.IsNumeric(a) && TypeResolver.IsNumeric(b));
+    /// <summary>
+    /// Symmetric comparability (for ==/!= and conditional branches): same shape or both numeric. Two
+    /// same-named types are the same only when they are the same declaration (P30, D13).
+    /// </summary>
+    private bool Compatible(TypeRef a, TypeRef b) =>
+        (SameShape(a, b) && SameDeclarations(a, b)) || (TypeResolver.IsNumeric(a) && TypeResolver.IsNumeric(b));
+
+    private bool SameDeclarations(TypeRef a, TypeRef b) =>
+        MemberAnalysis.TypeShapeEquals(a, b, _index, _resolver.Context);
+
+    /// <summary>
+    /// The two types as a message names them: as written, or, when they read the same, each qualified with
+    /// the context that declares it (P30, D13), so <c>'A.Money'</c> and <c>'B.Money'</c> are told apart.
+    /// <paramref name="full"/> renders generic arguments (as <see cref="FullName"/> does); otherwise only
+    /// the name is shown, with a <c>?</c> when <paramref name="optional"/>; when the names alone still read
+    /// the same (<c>List&lt;A.Money&gt;</c> and <c>List&lt;B.Money&gt;</c>), the generic arguments are shown too.
+    /// </summary>
+    internal (string First, string Second) Names(TypeRef first, TypeRef second, bool full = true, bool optional = true)
+    {
+        var (a, b) = (Render(first, full, optional, qualify: false), Render(second, full, optional, qualify: false));
+        if (a.TrimEnd('?') != b.TrimEnd('?'))
+        {
+            return (a, b);
+        }
+
+        var (qa, qb) = (Render(first, full, optional, qualify: true), Render(second, full, optional, qualify: true));
+        return full || qa.TrimEnd('?') != qb.TrimEnd('?') ? (qa, qb) : Names(first, second, full: true, optional);
+    }
+
+    private string Render(TypeRef t, bool full, bool optional, bool qualify)
+    {
+        if (full && !qualify)
+        {
+            return FullName(t);
+        }
+
+        var name = qualify && _index.DeclaringContextOf(_resolver.Context, t) is { } owner ? owner + "." + t.Name : t.Name;
+        if (full)
+        {
+            name = t switch
+            {
+                { Value: not null, Element: not null } => $"{name}<{Render(t.Element, true, true, qualify)}, {Render(t.Value, true, true, qualify)}>",
+                { Element: not null } => $"{name}<{Render(t.Element, true, true, qualify)}>",
+                _ => name,
+            };
+        }
+
+        return optional && t.IsOptional ? name + "?" : name;
+    }
 
     /// <summary>
     /// Directional assignability (value -> field, for transitions/emit payloads):
     /// same shape, or an implicit numeric widening (<c>Int</c> -> <c>Decimal</c>).
     /// Unlike <see cref="Compatible"/> it does NOT allow numeric narrowing.
     /// </summary>
-    private static bool Assignable(TypeRef value, TypeRef field) => MemberAnalysis.IsAssignable(value, field);
+    private bool Assignable(TypeRef value, TypeRef field) => MemberAnalysis.IsAssignable(value, field, _index, _resolver.Context);
 
     /// <summary>Structural type equivalence, recursing into generic arguments (ignores optionality).</summary>
     private static bool SameShape(TypeRef a, TypeRef b)

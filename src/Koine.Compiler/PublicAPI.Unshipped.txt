@@ -2202,6 +2202,8 @@ Koine.Compiler.Extensions.RemoteExtensionCatalogue
 static readonly Koine.Compiler.Extensions.RemoteExtensionCatalogue.DefaultIndex -> System.Uri!
 const Koine.Compiler.Diagnostics.DiagnosticCodes.GuardedAssignment = "KOI0509" -> string!
 const Koine.Compiler.Diagnostics.DiagnosticCodes.AssignmentConditionNotBoolean = "KOI0510" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.StatementOutOfOrder = "KOI0511" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.StoredDefaultNotConstant = "KOI0302" -> string!
 const Koine.Compiler.Diagnostics.DiagnosticCodes.ConditionalAssignmentUnsupportedByTarget = "KOI1703" -> string!
 Koine.Compiler.Ast.Transition.GetAssigned() -> Koine.Compiler.Ast.Expr!
 Koine.Compiler.Ast.Transition.GetCondition() -> Koine.Compiler.Ast.Expr?
@@ -2332,3 +2334,6 @@ override Koine.Compiler.Ast.UnreadableAnnotation.GetHashCode() -> int
 override Koine.Compiler.Ast.UnreadableAnnotation.ToString() -> string!
 static Koine.Compiler.Ast.UnreadableAnnotation.operator !=(Koine.Compiler.Ast.UnreadableAnnotation? left, Koine.Compiler.Ast.UnreadableAnnotation? right) -> bool
 static Koine.Compiler.Ast.UnreadableAnnotation.operator ==(Koine.Compiler.Ast.UnreadableAnnotation? left, Koine.Compiler.Ast.UnreadableAnnotation? right) -> bool
+static Koine.Compiler.Ast.MemberAnalysis.AutoBinds(Koine.Compiler.Ast.Param! param, Koine.Compiler.Ast.Member! member, Koine.Compiler.Ast.ModelIndex! index, string? context) -> bool
+static Koine.Compiler.Ast.MemberAnalysis.IsAssignable(Koine.Compiler.Ast.TypeRef! value, Koine.Compiler.Ast.TypeRef! target, Koine.Compiler.Ast.ModelIndex! index, string? context) -> bool
+static Koine.Compiler.Ast.MemberAnalysis.TypeShapeEquals(Koine.Compiler.Ast.TypeRef! a, Koine.Compiler.Ast.TypeRef! b, Koine.Compiler.Ast.ModelIndex! index, string? context) -> bool

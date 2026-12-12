@@ -120,7 +120,8 @@ public class ModelIndexClassifyTests(ITestOutputHelper output)
         context C {
           enum Flag { Red, Blue }
           value V {
-            ok: Bool = Red == Blue
+            on: Bool
+            ok: Bool = on && Red == Blue
           }
         }
         """;

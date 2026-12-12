@@ -99,6 +99,7 @@ public static class DiagnosticCodes
 
     // ---- Determinism / value rules (KOI0300–0399) -------------------------
     public const string NowAsStoredDefault = "KOI0301";
+    public const string StoredDefaultNotConstant = "KOI0302";
 
     // ---- Invariant satisfiability (KOI0310–0319) --------------------------
     public const string ContradictoryInvariant = "KOI0310";
@@ -123,6 +124,7 @@ public static class DiagnosticCodes
     public const string CommandResultMismatch = "KOI0508";
     public const string GuardedAssignment = "KOI0509";
     public const string AssignmentConditionNotBoolean = "KOI0510";
+    public const string StatementOutOfOrder = "KOI0511";
 
     // ---- Domain events (KOI0600–0699) -------------------------------------
     public const string UnknownEvent = "KOI0601";
@@ -374,6 +376,7 @@ public static class DiagnosticCodes
 
             // ---- Determinism / value rules -----------------------------------
             [NowAsStoredDefault] = D(NowAsStoredDefault, "'now' cannot be used as a stored (constructor) default.", DiagnosticCategory.Determinism, DiagnosticSeverity.Error),
+            [StoredDefaultNotConstant] = D(StoredDefaultNotConstant, "A stored default of a scalar type (Int, Decimal, String, Bool, Instant, optional or not) is not a constant: a literal, a negated literal, arithmetic, a comparison, '!', '&&', '||' or 'if' over constants, or abs, min, max, clamp or round of numeric constants. A 'let', a value guard, '??', a String member, an enum member or a call is not one.", DiagnosticCategory.Determinism, DiagnosticSeverity.Error),
 
             // ---- Invariant satisfiability ------------------------------------
             [ContradictoryInvariant] = D(ContradictoryInvariant, "An invariant condition is a constant that can never hold (always false).", DiagnosticCategory.Invariants, DiagnosticSeverity.Warning),
@@ -390,6 +393,7 @@ public static class DiagnosticCodes
             // ---- Commands & transitions --------------------------------------
             [GuardedAssignment] = D(GuardedAssignment, "A 'when' guard sits where an assignment cannot be conditional: on an initialization in a factory body (a new aggregate has no earlier value to keep; write 'field -> if condition then value else other'), inside a 'let' at the top of an assignment's value, where it is not the assignment's condition, or after a value that is not a Bool inside an assigned value, where it is not a rule either.", DiagnosticCategory.Commands, DiagnosticSeverity.Error),
             [AssignmentConditionNotBoolean] = D(AssignmentConditionNotBoolean, "The condition of a conditional assignment ('field -> value when condition') is not a Bool.", DiagnosticCategory.Commands, DiagnosticSeverity.Error),
+            [StatementOutOfOrder] = D(StatementOutOfOrder, "A statement of a command or factory is written after a statement that runs after it. Every 'requires' runs first, then the assignments, then every 'emit', 'publish' and 'result', so they are written in that order.", DiagnosticCategory.Commands, DiagnosticSeverity.Error),
             [InvalidTransitionTarget] = D(InvalidTransitionTarget, "A state transition targets something that is not a mutable field.", DiagnosticCategory.Commands, DiagnosticSeverity.Error),
             [TransitionTypeMismatch] = D(TransitionTypeMismatch, "A state transition assigns a value of an incompatible type.", DiagnosticCategory.Commands, DiagnosticSeverity.Error),
             [DuplicateCommand] = D(DuplicateCommand, "An entity declares the same command name more than once.", DiagnosticCategory.Commands, DiagnosticSeverity.Error),

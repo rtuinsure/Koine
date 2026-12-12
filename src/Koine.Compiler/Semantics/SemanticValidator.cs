@@ -913,13 +913,15 @@ public sealed class SemanticValidator
                         && !initializerHasErrors
                         && IsKnownTypeDeep(index, resolver.Context, m.Type)
                         && !(initType.IsOptional && !m.Type.IsOptional)
-                        && !MemberAnalysis.IsAssignable(initType, m.Type))
+                        && !MemberAnalysis.IsAssignable(initType, m.Type, index, resolver.Context))
                     {
                         // Any other type the member does not accept (D12): C# fails to compile it, and
                         // the other targets store a value of the wrong type. Reported only when nothing
-                        // above already explains the initializer.
+                        // above already explains the initializer. Another context's same-named type is
+                        // another type (D13).
+                        var (memberType, valueType) = checker.Names(m.Type, initType);
                         diagnostics.Add(Diagnostic.FromSpan(DiagnosticCodes.MemberInitializerTypeMismatch,
-                            $"cannot initialize member '{m.Name}' of type '{ExpressionChecker.FullName(m.Type)}' with a value of type '{ExpressionChecker.FullName(initType)}'",
+                            $"cannot initialize member '{m.Name}' of type '{memberType}' with a value of type '{valueType}'",
                             m.Initializer.Span));
                     }
 
@@ -936,6 +938,19 @@ public sealed class SemanticValidator
                         var where = isDerived ? "derived member" : "constant default for";
                         diagnostics.Add(Diagnostic.Error(DiagnosticCodes.DivisionByZeroInConstantDefault,
                             $"division by zero in the {where} '{m.Name}'",
+                            m.Initializer.Span));
+                    }
+
+                    // D14 (P30): a scalar stored default is written as a constructor parameter's default
+                    // value, which must be a constant. Judged only when nothing above already explains the
+                    // initializer (`now`, an operation call, a type error).
+                    if (!diagnostics.Skip(diagnosticsBeforeCheck).Any(d => d.Severity == DiagnosticSeverity.Error)
+                        && !MemberAnalysis.IsDerived(m, memberNames ??= MemberNameSet(members))
+                        && StoredDefaultConstant.AppliesTo(m.Type, index, resolver.Context)
+                        && !StoredDefaultConstant.IsConstant(m.Initializer, index, resolver, scope))
+                    {
+                        diagnostics.Add(Diagnostic.Error(DiagnosticCodes.StoredDefaultNotConstant,
+                            $"the default of '{m.Name}' is not a constant: a default that reads no other member is stored, and a stored {ExpressionChecker.FullName(m.Type)} default must be a constant (a literal, or arithmetic, a comparison or 'if' over literals); write the value itself",
                             m.Initializer.Span));
                     }
                 }
@@ -1051,7 +1066,9 @@ public sealed class SemanticValidator
             // The scope and checker depend only on the group's shared target members and sibling spec
             // names, so build them once and reuse across the group's specs (matching how
             // ValidateMembersAndInvariants drives a single checker over many expressions).
-            var scope = TypeScope.FromMembers(members, index);
+            // The target's members are typed as the spec's context reads them (P30, D13): an imported
+            // target's `m: Money` is its own context's Money, not a same-named Money of this context.
+            var scope = TypeScope.FromMembersSeenFrom(members, index.DeclaringContextOf(decl!), ctx.Name, index);
             var checker = new ExpressionChecker(index, resolver, enumMembers, diagnostics, specNames);
 
             foreach (SpecDecl spec in specList)
@@ -1437,9 +1454,8 @@ public sealed class SemanticValidator
 
         // A value fits where its type does and it is not a possibly-absent value going where one is
         // always expected: the generated service passes it straight through.
-        static bool Fits(TypeRef value, TypeRef target) =>
-            MemberAnalysis.IsAssignable(value, target) && (!value.IsOptional || target.IsOptional);
-        static string Show(TypeRef type) => type.IsOptional ? type.Name + "?" : type.Name;
+        bool Fits(TypeRef value, TypeRef target) =>
+            MemberAnalysis.IsAssignable(value, target, index, resolver.Context) && (!value.IsOptional || target.IsOptional);
 
         // The instance selector: a command runs on an existing aggregate, so it must say which one; a
         // factory creates the aggregate, so there is nothing to select.
@@ -1457,7 +1473,7 @@ public sealed class SemanticValidator
                 if (selected is not null && !Fits(selected, identity))
                 {
                     diagnostics.Add(Diagnostic.Error(DiagnosticCodes.UseCaseInstanceSelector,
-                        $"the instance selector of use case '{uc.Name}' expects '{root.IdentityName}', but the value is '{Show(selected)}'",
+                        $"the instance selector of use case '{uc.Name}' expects '{checker.Names(identity, selected, full: false).First}', but the value is '{checker.Names(identity, selected, full: false).Second}'",
                         binding.Instance.Span));
                 }
             }
@@ -1496,7 +1512,7 @@ public sealed class SemanticValidator
             if (valueType is not null && !Fits(valueType, paramType))
             {
                 diagnostics.Add(Diagnostic.Error(DiagnosticCodes.UseCaseArgType,
-                    $"argument '{arg.Parameter}' expects '{Show(paramType)}', but the value is '{Show(valueType)}'", arg.Span));
+                    $"argument '{arg.Parameter}' expects '{checker.Names(paramType, valueType, full: false).First}', but the value is '{checker.Names(paramType, valueType, full: false).Second}'", arg.Span));
             }
         }
 
@@ -1523,7 +1539,7 @@ public sealed class SemanticValidator
             {
                 var source = cmd is not null ? $"the command '{cmd.Name}' returns" : $"the factory '{factory!.Name}' yields";
                 diagnostics.Add(Diagnostic.Error(DiagnosticCodes.UseCaseResultMismatch,
-                    $"use case '{uc.Name}' declares the result '{Show(declared)}', but {source} '{Show(produced)}'", declared.Span));
+                    $"use case '{uc.Name}' declares the result '{checker.Names(declared, produced, full: false).First}', but {source} '{checker.Names(declared, produced, full: false).Second}'", declared.Span));
             }
         }
 
@@ -1602,7 +1618,10 @@ public sealed class SemanticValidator
             }
 
             // Reaction argument values resolve against the event's fields.
-            TypeScope eventScope = ev is not null ? TypeScope.FromMembers(ev.Members, index) : new TypeScope(Array.Empty<KeyValuePair<string, KoineType>>());
+            // The event's fields are typed as the policy's context reads them (P30, D13).
+            TypeScope eventScope = ev is not null
+                ? TypeScope.FromMembersSeenFrom(ev.Members, index.DeclaringContextOf(ev), resolver.Context, index)
+                : new TypeScope(Array.Empty<KeyValuePair<string, KoineType>>());
             var checker = new ExpressionChecker(index, resolver, enumMembers, diagnostics);
             // A command or factory may declare duplicate parameter names (already flagged KOI0504); build the
             // lookup duplicate-tolerantly (first-wins) so the policy validator does not throw on the
@@ -1638,10 +1657,11 @@ public sealed class SemanticValidator
                 else if (ev is not null)
                 {
                     TypeRef? valueType = resolver.Infer(arg.Value, eventScope);
-                    if (valueType is not null && !MemberAnalysis.IsAssignable(valueType, paramType))
+                    if (valueType is not null && !MemberAnalysis.IsAssignable(valueType, paramType, index, resolver.Context))
                     {
+                        var (expects, got) = checker.Names(paramType, valueType, full: false, optional: false);
                         diagnostics.Add(Diagnostic.Error(DiagnosticCodes.PolicyArgType,
-                            $"argument '{arg.Parameter}' expects '{paramType.Name}', but the value is '{valueType.Name}'", arg.Span));
+                            $"argument '{arg.Parameter}' expects '{expects}', but the value is '{got}'", arg.Span));
                     }
                 }
             }

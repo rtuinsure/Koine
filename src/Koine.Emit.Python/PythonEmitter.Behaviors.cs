@@ -533,7 +533,7 @@ public sealed partial class PythonEmitter
                 var expectedEnum = index.Classify(m.Type.Qualifier ?? translator.Context, m.Type.Name) == TypeKind.Enum ? m.Type.Name : null;
                 args.Add($"{field}={translator.TranslateReconciled(value, PythonExpressionTranslator.NameMode.Property, expectedEnum, m.Type)}");
             }
-            else if (factory.Parameters.Any(p => MemberAnalysis.AutoBinds(p, m)))
+            else if (factory.Parameters.Any(p => MemberAnalysis.AutoBinds(p, m, index, translator.Context)))
             {
                 args.Add($"{field}={field}");
             }

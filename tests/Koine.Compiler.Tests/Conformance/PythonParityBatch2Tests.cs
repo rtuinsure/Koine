@@ -222,8 +222,8 @@ public class PythonParityBatch2Tests
               }
               command place {
                 requires status == Draft   "only a draft order can be placed"
-                emit OrderPlaced(orderId: id, total: total)
                 status -> Placed
+                emit OrderPlaced(orderId: id, total: total)
               }
             }
           }
