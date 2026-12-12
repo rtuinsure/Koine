@@ -232,7 +232,54 @@ public sealed class KoineCompiler
         // Derive the ordered source list from the snapshot so the #71 emit-cache key is identical
         // to the key a cold Compile(files, …) would produce for the same source content.
         var files = compilation.Uris.Select(uri => new SourceFile(uri, compilation.Documents[uri])).ToList();
+        var diagnostics = CheckForTarget(compilation, emitter, filterOptions, emitterOptions, files);
 
+        // Broken input never emits, even when the filter lowers its syntax errors (see CheckForTarget).
+        if (compilation.SyntaxDiagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
+        {
+            return new CompileResult(compilation.Model, diagnostics, Array.Empty<EmittedFile>());
+        }
+
+        // Success is computed from the *filtered* diagnostics (a config-promoted/warnings-as-errors
+        // Error now blocks emit; a suppressed/dropped warning no longer does).
+        if (diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
+        {
+            return new CompileResult(compilation.Model, diagnostics, Array.Empty<EmittedFile>());
+        }
+
+        var emitted = EmitCached(files, emitter, compilation, out var rawEmitDiagnostics);
+        var emitDiagnostics = rawEmitDiagnostics.Count == 0 ? rawEmitDiagnostics : Filter(rawEmitDiagnostics, filterOptions, files);
+        if (emitDiagnostics.Count > 0)
+        {
+            // The emitter's own inputs failed (a template-pack template, issue #1938): report it like
+            // any other diagnostic, and withhold the files when it is an error.
+            diagnostics = [.. diagnostics, .. emitDiagnostics];
+            if (emitDiagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
+            {
+                return new CompileResult(compilation.Model, diagnostics, Array.Empty<EmittedFile>());
+            }
+        }
+
+        AssertNoDuplicateEmittedPaths(emitter.TargetName, emitted);
+        return new CompileResult(compilation.Model, diagnostics, emitted);
+    }
+
+    /// <summary>
+    /// The diagnostics <see cref="Compile(KoineCompilation, IEmitter, DiagnosticFilterOptions, EmitterOptions)"/>
+    /// reports before it emits: the syntax, the model and what <paramref name="emitter"/>'s target
+    /// refuses. Nothing is emitted, so a caller that only needs to know whether the model would build
+    /// (the executed scenario runner, P27) does not pay for an emit.
+    /// </summary>
+    internal IReadOnlyList<Diagnostic> Check(
+        KoineCompilation compilation, IEmitter emitter, DiagnosticFilterOptions filterOptions, EmitterOptions emitterOptions) =>
+        CheckForTarget(
+            compilation, emitter, filterOptions, emitterOptions,
+            compilation.Uris.Select(uri => new SourceFile(uri, compilation.Documents[uri])).ToList());
+
+    private IReadOnlyList<Diagnostic> CheckForTarget(
+        KoineCompilation compilation, IEmitter emitter, DiagnosticFilterOptions filterOptions, EmitterOptions emitterOptions,
+        IReadOnlyList<SourceFile> files)
+    {
         // Parsing is now error-tolerant and returns a partial model even for broken input, but the
         // emit path must NOT regress: syntax diagnostics are always carried forward, and broken
         // input never emits. If there is any syntax error, bail before semantic validation/emission
@@ -240,7 +287,7 @@ public sealed class KoineCompiler
         // false because the syntax error is a DiagnosticSeverity.Error.
         if (compilation.SyntaxDiagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
         {
-            return new CompileResult(compilation.Model, Filter(compilation.SyntaxDiagnostics, filterOptions, files), Array.Empty<EmittedFile>());
+            return Filter(compilation.SyntaxDiagnostics, filterOptions, files);
         }
 
         // Reuse the snapshot's single shared SemanticModel — build resolution once, reuse for
@@ -273,28 +320,7 @@ public sealed class KoineCompiler
             diagnostics = [.. diagnostics, .. refusals];
         }
 
-        // Success is computed from the *filtered* diagnostics (a config-promoted/warnings-as-errors
-        // Error now blocks emit; a suppressed/dropped warning no longer does).
-        if (diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
-        {
-            return new CompileResult(compilation.Model, diagnostics, Array.Empty<EmittedFile>());
-        }
-
-        var emitted = EmitCached(files, emitter, compilation, out var rawEmitDiagnostics);
-        var emitDiagnostics = rawEmitDiagnostics.Count == 0 ? rawEmitDiagnostics : Filter(rawEmitDiagnostics, filterOptions, files);
-        if (emitDiagnostics.Count > 0)
-        {
-            // The emitter's own inputs failed (a template-pack template, issue #1938): report it like
-            // any other diagnostic, and withhold the files when it is an error.
-            diagnostics = [.. diagnostics, .. emitDiagnostics];
-            if (emitDiagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
-            {
-                return new CompileResult(compilation.Model, diagnostics, Array.Empty<EmittedFile>());
-            }
-        }
-
-        AssertNoDuplicateEmittedPaths(emitter.TargetName, emitted);
-        return new CompileResult(compilation.Model, diagnostics, emitted);
+        return diagnostics;
     }
 
     /// <summary>

@@ -646,6 +646,10 @@ internal sealed class ScenarioInterpreter
                     return number.IsInteger && number.Value == int.MinValue
                         ? new ScenarioValue.Unknown("arithmetic overflow")
                         : new ScenarioValue.Num(Math.Abs(number.Value), number.IsInteger);
+                case "value" when target is ScenarioValue.Num or ScenarioValue.Text:
+                    // A key is given, and carried, as its plain number or text, so its `value` is that
+                    // number or text (P27, D8). A value object with a `value` field is a record, below.
+                    return target;
                 case "isPresent":
                     return new ScenarioValue.Bool(target is not ScenarioValue.Absent and not ScenarioValue.Unknown);
                 case "isNone":

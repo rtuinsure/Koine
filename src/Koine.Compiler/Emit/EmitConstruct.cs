@@ -88,6 +88,13 @@ public enum EmitConstruct
     /// and an expression cannot be left out, so a use of one there is an ERROR (<c>KOI1706</c>).
     /// </summary>
     WideIntegerLiteral,
+
+    /// <summary>
+    /// A read of a Guid or sequence key's <c>value</c> other than a comparison with another key's value
+    /// of the same kind [T27]. Koine has no Guid or 64-bit integer type yet, so a target that cannot
+    /// write the read where it stands refuses it with an ERROR (<c>KOI1707</c>).
+    /// </summary>
+    UntypedIdentityValue,
 }
 
 /// <summary>Helpers for <see cref="EmitConstruct"/> declarations.</summary>

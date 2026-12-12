@@ -110,6 +110,24 @@ An identity carries one member, `value`, the underlying key (`customer.value`). 
 members: `customer.name` reads nothing on the referenced `Customer` and is `UnknownMember` (KOI0202).
 To use the customer's data, load the customer, or carry what you need in the command or event.
 
+What `value` is depends on the key:
+
+| Key | `value` is | Example |
+|---|---|---|
+| `as natural(String)` | a `String`, checked as one | `isbn.value.length`, `publish Lent(bookId: id.value)` into a `String` field |
+| `as natural(Int)` | an `Int`, checked as one | `card.value + 1`, `card.value.abs` |
+| a Guid (the default, or `as guid`) | no Koine type yet | only `a.value == b.value` or `!=` with another Guid key's value |
+| `as sequence` | no Koine type yet | only `a.value == b.value` or `!=` with another sequence key's value |
+
+The key is the one the context sees: its own entity's, else the one it imports (`import Billing.{ CustomerId }`
+or `import Billing.*`), else the first context in the model that declares the identity. Two contexts can
+declare the same identity name with different keys, so import the one you mean.
+
+Koine has no `Guid` or 64-bit integer type yet, so the C# target refuses any other use of a Guid or
+sequence key's `value` (`KOI1707`): C# would pass a `Guid` or a `long` where the model expects a
+`String` or an `Int`. Comparing it through a `let` counts as another use. The other targets are not
+refused yet; see [T27](/Koine/reference/target-feature-matrix/#ev-t27).
+
 :::tip
 The convention is load-bearing for tooling, too. In the editor, hovering or go-to-definition on a
 `CustomerId` reference jumps to the `entity … identified by CustomerId` that owns it — even when

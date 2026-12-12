@@ -128,6 +128,33 @@ public sealed class ModelIndex
         }
     }
 
+    /// <summary>
+    /// Records a read of a Guid or sequence key's <c>value</c> that is not compared with another key's
+    /// value of the same kind (P27, D8). Koine has no type for it yet; whether a target can write it is
+    /// the target capability check's question.
+    /// </summary>
+    internal void NoteUntypedIdentityValue(MemberAccessExpr read, IdentityStrategy strategy)
+    {
+        lock (_untypedIdentityValues)
+        {
+            _untypedIdentityValues.TryAdd(read, strategy);
+        }
+    }
+
+    /// <summary>The untyped identity values the checker noted, with each key's strategy, in source order.</summary>
+    internal IReadOnlyList<(MemberAccessExpr Read, IdentityStrategy Strategy)> UntypedIdentityValues
+    {
+        get
+        {
+            lock (_untypedIdentityValues)
+            {
+                return _untypedIdentityValues
+                    .OrderBy(e => e.Key.Span.File, StringComparer.Ordinal).ThenBy(e => e.Key.Span.Offset)
+                    .Select(e => (e.Key, e.Value)).ToList();
+            }
+        }
+    }
+
     /// <summary>Records that <paramref name="node"/> resolved to a built-in numeric operation.</summary>
     internal void NoteNumericOperation(Expr node)
     {
@@ -177,6 +204,7 @@ public sealed class ModelIndex
     // check) need not re-derive it. Guarded by its own lock: validation may run on several threads.
     private readonly HashSet<Expr> _numericOperations = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LiteralExpr> _wideIntegerLiterals = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<MemberAccessExpr, IdentityStrategy> _untypedIdentityValues = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<CallExpr, OperationCall.Resolved> _operationCalls = new(ReferenceEqualityComparer.Instance);
 
     // `when` guards the checker typed as value guards: the body is not a plain Bool, so the guard is
@@ -1088,6 +1116,39 @@ public sealed class ModelIndex
 
         return _firstEntityByIdentity.GetValueOrDefault(idName);
     }
+
+    /// <summary>
+    /// The entity that declares <c>identified by <paramref name="idName"/></c> as
+    /// <paramref name="context"/> sees it: declared in that context, else imported from exactly one
+    /// context that declares it, else <see cref="EntityDeclaringIdentity"/>'s global fallback. An
+    /// identity imported from another context is that context's key, not the first same-named one in
+    /// the model (P27).
+    /// </summary>
+    internal EntityDecl? EntityDeclaringIdentityVisibleFrom(string? context, string idName)
+    {
+        if (context is not null && !DeclaresIdentity(context, idName))
+        {
+            // The import registry skips identity names (an identity is not a declared type), so the
+            // context's own import declarations are read here.
+            var owners = Model.Contexts
+                .Where(c => string.Equals(c.Name, context, StringComparison.Ordinal))
+                .SelectMany(c => c.Imports)
+                .Where(i => (i.IsWildcard || i.Names.Contains(idName)) && DeclaresIdentity(i.Context, idName))
+                .Select(i => i.Context)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            if (owners is [var owner])
+            {
+                return EntityDeclaringIdentity(owner, idName);
+            }
+        }
+
+        return EntityDeclaringIdentity(context, idName);
+    }
+
+    private bool DeclaresIdentity(string context, string idName) =>
+        _declsByContext.TryGetValue(context, out Dictionary<string, TypeDecl>? decls)
+        && decls.Values.Any(d => d is EntityDecl e && string.Equals(e.IdentityName, idName, StringComparison.Ordinal));
 
     public bool TryGetDecl(string typeName, out TypeDecl decl) => _byName.TryGetValue(typeName, out decl!);
 

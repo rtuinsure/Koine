@@ -97,6 +97,14 @@ public static class ScenarioService
     /// </summary>
     internal static IReadOnlyDictionary<string, object?> Error(
         string target, string operation, string note, string mode, bool executionUnavailable = false) =>
+        Error(target, operation, executionUnavailable ? [note, ExecutionUnavailableNote] : [note], mode);
+
+    /// <summary>
+    /// <see cref="Error(string, string, string, string, bool)"/> with several notes, in order: a run
+    /// stopped by a model with errors gives one note per error (P27, D10).
+    /// </summary>
+    internal static IReadOnlyDictionary<string, object?> Error(
+        string target, string operation, IReadOnlyList<string> notes, string mode) =>
         new Dictionary<string, object?>
         {
             ["ok"] = false,
@@ -107,7 +115,7 @@ public static class ScenarioService
             ["resultingState"] = new Dictionary<string, object?>(),
             ["invariants"] = Array.Empty<object>(),
             ["result"] = null,
-            ["notes"] = executionUnavailable ? new[] { note, ExecutionUnavailableNote } : new[] { note },
+            ["notes"] = notes.ToArray(),
         };
 
     /// <summary>

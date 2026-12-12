@@ -149,24 +149,6 @@ public sealed partial class CSharpEmitter
         return new EmittedFile(PathFor(emit, ns, KindFolder.Repositories, $"{iface}.cs"), Assemble(emit, ns, sb.ToString(), usesLinq: false), Kind: KindForFolder(KindFolder.Repositories));
     }
 
-    /// <summary>Maps every owned ID type name to its declared identity strategy (R11.1).</summary>
-    private static IReadOnlyDictionary<string, (IdentityStrategy Strategy, string? Backing)> BuildIdentityStrategies(KoineModel model)
-    {
-        var map = new Dictionary<string, (IdentityStrategy, string?)>(StringComparer.Ordinal);
-        foreach (ContextNode ctx in model.Contexts)
-        {
-            foreach (TypeDecl t in ctx.AllTypeDecls())
-            {
-                if (t is EntityDecl e)
-                {
-                    map[e.IdentityName] = (e.IdStrategy, e.IdBackingType);
-                }
-            }
-        }
-
-        return map;
-    }
-
     /// <summary>True when any aggregate is declared <c>versioned</c> (gates the concurrency runtime type).</summary>
     private static bool HasVersionedAggregate(KoineModel model) =>
         model.Contexts.SelectMany(c => c.AllTypeDecls()).OfType<AggregateDecl>().Any(a => a.IsVersioned);

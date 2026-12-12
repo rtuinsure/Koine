@@ -209,7 +209,21 @@ public sealed record ContextNode(
     /// constructor and its call sites are unchanged.
     /// </summary>
     public IReadOnlyList<RoundingDecl> RoundingPoints { get; init; } = [];
+
+    /// <summary>
+    /// The context's <c>version</c> and the <c>@since</c>/<c>@deprecated</c> annotations in it that could
+    /// not be read: a number too large for a 32-bit integer, or an argument of the wrong kind (P27, D9).
+    /// The model treats each as absent; the validator reports each one. Init-only, like
+    /// <see cref="Errors"/>.
+    /// </summary>
+    public IReadOnlyList<UnreadableAnnotation> UnreadableAnnotations { get; init; } = [];
 }
+
+/// <summary>
+/// A version or evolution annotation the model builder could not read (P27, D9): where it is, and what
+/// is wrong with it, as a message the validator reports.
+/// </summary>
+public sealed record UnreadableAnnotation(SourceSpan Span, string Problem);
 
 /// <summary>How a rounding resolves a value that lies exactly half-way between two results.</summary>
 public enum RoundingMode

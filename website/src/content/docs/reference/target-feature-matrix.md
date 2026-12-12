@@ -28,15 +28,15 @@ A construct whose cell is ❌ is left out of that target's output. Since [#2221]
 
 | Target | ✅ | 🟡 partial | 🟡 in progress | ❌ | n/a | ✅ share |
 |---|---:|---:|---:|---:|---:|---:|
-| **C#** | 47 | 0 | 2 | 1 | 0 | 94% |
-| **TypeScript** | 46 | 0 | 0 | 4 | 0 | 92% |
-| **Python** | 47 | 0 | 0 | 3 | 0 | 94% |
-| **PHP** | 42 | 0 | 0 | 8 | 0 | 84% |
-| **Rust** | 41 | 0 | 0 | 9 | 0 | 82% |
-| **Java** | 46 | 0 | 0 | 4 | 0 | 92% |
-| **Kotlin** | 44 | 0 | 0 | 6 | 0 | 88% |
+| **C#** | 47 | 0 | 2 | 2 | 0 | 92% |
+| **TypeScript** | 47 | 0 | 0 | 4 | 0 | 92% |
+| **Python** | 48 | 0 | 0 | 3 | 0 | 94% |
+| **PHP** | 43 | 0 | 0 | 8 | 0 | 84% |
+| **Rust** | 41 | 1 | 0 | 9 | 0 | 80% |
+| **Java** | 46 | 1 | 0 | 4 | 0 | 90% |
+| **Kotlin** | 44 | 1 | 0 | 6 | 0 | 86% |
 
-Counts are over the 50 rows below. In short: **C#** is complete but for T26, which it refuses by design (two layers carry open follow-ups). Conditional assignment (T23) is implemented for C# and Python so far; numeric operations on a single value (T24) and calls of a service operation from an expression (T25) for C# only. Every other target refuses a model that uses one (`KOI1703`, `KOI1704`, `KOI1705`). An integer literal outside 32 bits (T26) is the reverse: every target but C# keeps it, and C# refuses it (`KOI1706`), because its `Int` is 32 bits. Use-case binding (A10) is emitted by C# only; every other target lacks it, and the rest of this paragraph leaves it aside. **TypeScript** covers every other row. **Python** covers every row but T24 and T25: batch 3 added the application, API and realtime layers. **Java** covers every other row: batch 5 added the framework-free API and realtime layers. **PHP** covers the tactical core, CQRS, the application layer, the layer-first layout, reference-only emit and source maps, and the infrastructure pipeline behaviors, but not the concrete repositories, the outbox, or the API and realtime layers. **Rust** covers the tactical core, including versioned aggregates, state-machine guards, specifications and domain services, plus the shared-kernel module, the layer-first layout, reference-only emit and the application layer; it misses the infrastructure, API and realtime layers. **Kotlin** covers the tactical core and, since [#2065](https://github.com/Atypical-Consulting/Koine/pull/2065), the strategic/CQRS layer, since [#2207](https://github.com/Atypical-Consulting/Koine/issues/2207) the application layer and, since [#2211](https://github.com/Atypical-Consulting/Koine/issues/2211)–[#2213](https://github.com/Atypical-Consulting/Koine/issues/2213), the dependency-free infrastructure layer; its remaining gaps are the API and realtime layers.
+Counts are over the 51 rows below. In short: **C#** is complete but for T26 and T27, which it refuses by design (two layers carry open follow-ups). Conditional assignment (T23) is implemented for C# and Python so far; numeric operations on a single value (T24) and calls of a service operation from an expression (T25) for C# only. Every other target refuses a model that uses one (`KOI1703`, `KOI1704`, `KOI1705`). An integer literal outside 32 bits (T26) is the reverse: every target but C# keeps it, and C# refuses it (`KOI1706`), because its `Int` is 32 bits. The value of a Guid or sequence key (T27) is refused by C# (`KOI1707`) until Koine has types for it; Rust, Java and Kotlin do not refuse it yet, and are partial there. Use-case binding (A10) is emitted by C# only; every other target lacks it, and the rest of this paragraph leaves it aside. **TypeScript** covers every other row. **Python** covers every row but T24 and T25: batch 3 added the application, API and realtime layers. **Java** covers every other row but T27: batch 5 added the framework-free API and realtime layers. **PHP** covers the tactical core, CQRS, the application layer, the layer-first layout, reference-only emit and source maps, and the infrastructure pipeline behaviors, but not the concrete repositories, the outbox, or the API and realtime layers. **Rust** covers the tactical core, including versioned aggregates, state-machine guards, specifications and domain services, plus the shared-kernel module, the layer-first layout, reference-only emit and the application layer; it misses the infrastructure, API and realtime layers. **Kotlin** covers the tactical core and, since [#2065](https://github.com/Atypical-Consulting/Koine/pull/2065), the strategic/CQRS layer, since [#2207](https://github.com/Atypical-Consulting/Koine/issues/2207) the application layer and, since [#2211](https://github.com/Atypical-Consulting/Koine/issues/2211)–[#2213](https://github.com/Atypical-Consulting/Koine/issues/2213), the dependency-free infrastructure layer; its remaining gaps are the API and realtime layers.
 
 ## Tactical
 
@@ -68,6 +68,7 @@ Counts are over the 50 rows below. In short: **C#** is complete but for T26, whi
 | [T24](#ev-t24) | Numeric operations on a single value (`abs`, `min`, `max`, `clamp`, `round`) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [T25](#ev-t25) | A call of a service operation from an expression (`Rates.commission(gross, rate)`) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [T26](#ev-t26) | An integer literal outside 32 bits (`3000000000`) | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [T27](#ev-t27) | The value of a Guid or sequence key (`id.value`) | ❌ | ✅ | ✅ | ✅ | 🟡 | 🟡 | 🟡 |
 
 ## Application / CQRS
 
@@ -421,6 +422,17 @@ Koine's `Int` is written as a 32-bit `int` in C# and as a 64-bit integer in Java
 
 - **C#** ❌: refused with `KOI1706` (P26, defect D5); `IdentityAndLiteralDefectTests.The_csharp_target_refuses_an_integer_literal_outside_32_bits`, which covers member defaults, conditions, invariants, command bodies, value objects, service operations and enum associated data.
 - **TypeScript**, **Python**, **PHP**, **Rust**, **Java**, **Kotlin** ✅: the literal is kept; `IdentityAndLiteralDefectTests.Targets_with_a_64_bit_Int_keep_the_literal`, and for Java `JavaConformanceTests.Harness_accepts_ordinary_model_javac_17_regressions` compiles it (`5000000000L`). A literal outside 64 bits is not checked on any of these targets.
+
+<a id="ev-t27"></a>
+
+**T27 · The value of a Guid or sequence key (`id.value`)**
+
+A natural key's `value` is the key itself, a `String` or an `Int`, and is checked as one on every target. A Guid key (the default) or a sequence key has no Koine type yet: Koine has no `Guid` or 64-bit integer type (proposal P11 plans both). Compared with another key's value of the same kind, as in `a.value == b.value`, it is valid on every target. This row is about every other use, such as passing it to a `String` field of an integration event.
+
+- **C#** ❌: refused with `KOI1707` (P27, defect D8), because C# would pass a `Guid` or a `long` where the model expects another type; `IdentityValueTests.The_csharp_target_refuses_a_Guid_or_sequence_key_s_value`.
+- **TypeScript**, **Python**, **PHP** ✅: the value is written and the output is accepted; `IdentityValueTests.Other_targets_do_not_refuse_a_key_s_value`.
+- **Rust**, **Java** 🟡: not refused, and the generated text passes the key where a string is expected (known defect D11 in the fork's specs; no issue is open).
+- **Kotlin** 🟡: not refused, and its output has not been checked.
 
 <a id="ev-a01"></a>
 

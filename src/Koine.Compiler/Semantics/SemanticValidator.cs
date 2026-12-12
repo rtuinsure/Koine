@@ -109,6 +109,13 @@ public sealed class SemanticValidator
     /// </summary>
     internal static void ValidateAnnotationVersions(ContextNode ctx, List<Diagnostic> diagnostics)
     {
+        // A version or annotation the builder could not read is an error (KOI1502, P27 D9). It is
+        // reported whether or not the context is versioned, since the version itself may be the one.
+        foreach (UnreadableAnnotation unreadable in ctx.UnreadableAnnotations)
+        {
+            diagnostics.Add(Diagnostic.Error(DiagnosticCodes.UnreadableEvolutionAnnotation, unreadable.Problem, unreadable.Span));
+        }
+
         if (ctx.Version is not { } ceiling)
         {
             return;

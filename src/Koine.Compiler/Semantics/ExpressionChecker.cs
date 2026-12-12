@@ -148,6 +148,11 @@ internal sealed class ExpressionChecker
                 break;
 
             case BinaryExpr b:
+                if (b.Op is BinaryOp.Eq or BinaryOp.Neq)
+                {
+                    MarkComparableIdentityValues(b, scope);
+                }
+
                 Check(b.Left, scope);
                 Check(b.Right, scope);
                 if (b.Op is BinaryOp.And or BinaryOp.Or)
@@ -1099,6 +1104,45 @@ internal sealed class ExpressionChecker
         _ => false
     };
 
+    /// <summary>
+    /// The reads of a Guid or sequence key's <c>value</c> that are compared, with <c>==</c> or <c>!=</c>,
+    /// with another such read of the same kind: the one use every target can write (P27, D8).
+    /// </summary>
+    private readonly HashSet<Expr> _comparableIdentityValues = new(ReferenceEqualityComparer.Instance);
+
+    private void MarkComparableIdentityValues(BinaryExpr b, TypeScope scope)
+    {
+        if (b is { Left: MemberAccessExpr { MemberName: "value" } left, Right: MemberAccessExpr { MemberName: "value" } right }
+            && UntypedKeyStrategy(_resolver.Infer(left.Target, scope)) is { } leftKey
+            && UntypedKeyStrategy(_resolver.Infer(right.Target, scope)) == leftKey)
+        {
+            _comparableIdentityValues.Add(left);
+            _comparableIdentityValues.Add(right);
+        }
+    }
+
+    /// <summary>
+    /// The key strategy of <paramref name="identity"/> when it is a generated identity whose key Koine
+    /// has no type for (a Guid, the default, or a sequence); otherwise <c>null</c>. An identity no entity
+    /// declares is a Guid.
+    /// </summary>
+    private IdentityStrategy? UntypedKeyStrategy(TypeRef? identity)
+    {
+        if (identity is null)
+        {
+            return null;
+        }
+
+        var context = identity.Qualifier ?? _resolver.Context;
+        if (_index.Classify(context, identity.Name) != TypeKind.IdValueObject)
+        {
+            return null;
+        }
+
+        var strategy = _index.EntityDeclaringIdentityVisibleFrom(context, identity.Name)?.IdStrategy ?? IdentityStrategy.Guid;
+        return strategy == IdentityStrategy.Natural ? null : strategy;
+    }
+
     private void CheckMember(MemberAccessExpr ma, TypeScope scope)
     {
         // Qualified enum reference `EnumType.Member`: validate the member, don't treat the enum
@@ -1140,6 +1184,19 @@ internal sealed class ExpressionChecker
         {
             Report(DiagnosticCodes.OptionalDereference,
                 $"optional value may be null; guard with isPresent or use '??' before '.{op}'", ma);
+            return;
+        }
+
+        // A Guid or sequence key's `value` has no Koine type yet (P27, D8). Compared with another key's
+        // value of the same kind it is fine on every target; any other read is noted, and a target that
+        // cannot write it refuses it (KOI1707). A natural key's `value` is typed by the resolver.
+        if (op == "value" && UntypedKeyStrategy(target) is { } strategy)
+        {
+            if (!_comparableIdentityValues.Contains(ma))
+            {
+                _index.NoteUntypedIdentityValue(ma, strategy);
+            }
+
             return;
         }
 

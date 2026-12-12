@@ -235,12 +235,16 @@ internal static class TargetCapabilityCheck
             }
         }
 
-        // An integer literal outside the 32-bit range, on a target whose Int is 32 bits (P26, D5). Only
-        // a literal the target writes into code is refused: a binding's arguments are left out when the
-        // target does not emit bindings or the build does not ask for the layer that holds them; a
-        // policy's reaction is only sketched in a doc comment; and a reference-only build keeps a stored
-        // field's default (a constructor parameter default) and enum data, but stubs every body.
-        if (unsupported.Contains(EmitConstruct.WideIntegerLiteral))
+        // Two values a target may have no spelling for, both noted by the checker: an integer literal
+        // outside the 32-bit range, where Int is 32 bits (P26, D5), and a Guid or sequence key's `value`,
+        // which Koine has no type for yet (P27, D8). Only what the target writes into code is refused: a
+        // binding's arguments are left out when the target does not emit bindings or the build does not
+        // ask for the layer that holds them; a policy's reaction is only sketched in a doc comment; and a
+        // reference-only build keeps a stored field's default (a constructor parameter default) and enum
+        // data, but stubs every body.
+        var refusesWide = unsupported.Contains(EmitConstruct.WideIntegerLiteral);
+        var refusesKeys = unsupported.Contains(EmitConstruct.UntypedIdentityValue);
+        if (refusesWide || refusesKeys)
         {
             var bindingsEmitted = !unsupported.Contains(EmitConstruct.UseCaseBinding)
                 && !unsupported.Contains(EmitConstruct.UseCase)
@@ -273,6 +277,26 @@ internal static class TargetCapabilityCheck
                 wideLeftOut.Visit(arg.Value);
             }
 
+            // A `states` rule's guard is written only into a transition of that field to one of the
+            // rule's targets, named as a bare state; with no such transition it is never written. The
+            // model is walked only when the checker noted something a guard could hold.
+            var noted = index.WideIntegerLiterals.Count > 0 || index.UntypedIdentityValues.Count > 0;
+            foreach (var entity in noted
+                ? model.Contexts.SelectMany(ctx => NodeWalker.Descendants(ctx)).OfType<EntityDecl>()
+                : [])
+            {
+                foreach (var states in entity.States)
+                {
+                    foreach (var rule in states.Rules)
+                    {
+                        if (rule.Guard is { } guard && !TransitionsTo(entity, states.Field, rule))
+                        {
+                            wideLeftOut.Visit(guard);
+                        }
+                    }
+                }
+            }
+
             HashSet<Expr>? kept = null;
             if (options.ReferenceOnly)
             {
@@ -285,9 +309,32 @@ internal static class TargetCapabilityCheck
                 kept = defaults.Nodes;
             }
 
-            var wide = index.WideIntegerLiterals
-                .Where(l => !wideLeftOut.Nodes.Contains(l) && (kept is null || kept.Contains(l)))
-                .Concat(model.Contexts.SelectMany(ctx => WideEnumArguments(ctx.Types)))
+            bool Written(Expr e) => !wideLeftOut.Nodes.Contains(e) && (kept is null || kept.Contains(e));
+
+            var keys = refusesKeys ? index.UntypedIdentityValues.Where(k => Written(k.Read)) : [];
+            foreach (var (read, strategy) in keys)
+            {
+                var text = ExprDescriber.Describe(read);
+                var (spelling, kind) = strategy == IdentityStrategy.Sequence
+                    ? ("a 64-bit integer", "sequence")
+                    : ("a Guid", "Guid");
+                diagnostics.Add(Diagnostic.Error(
+                    DiagnosticCodes.IdentityValueUnsupportedByTarget,
+                    $"The '{target}' target writes the key in '{text}' as {spelling}, and Koine has no type for it yet; '{text}' can only be compared, with '==' or '!=', with another {kind} key's value.",
+                    read.Span) with
+                {
+                    Properties = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["construct"] = nameof(EmitConstruct.UntypedIdentityValue),
+                        ["target"] = target,
+                        ["key"] = kind,
+                    },
+                });
+            }
+
+            var wide = (refusesWide
+                    ? index.WideIntegerLiterals.Where(Written).Concat(model.Contexts.SelectMany(ctx => WideEnumArguments(ctx.Types)))
+                    : [])
                 .Distinct(ReferenceEqualityComparer.Instance)
                 .Cast<LiteralExpr>()
                 .OrderBy(l => l.Span.File, StringComparer.Ordinal).ThenBy(l => l.Span.Offset);
@@ -470,4 +517,15 @@ internal static class TargetCapabilityCheck
 
         protected override void VisitLiteral(LiteralExpr n) => Nodes.Add(n);
     }
+
+    /// <summary>
+    /// True when a transition anywhere in <paramref name="entity"/> sets <paramref name="field"/> to a
+    /// state <paramref name="rule"/> leads to, written as a bare state: the only form whose state-machine
+    /// check, and so the rule's guard, is written.
+    /// </summary>
+    private static bool TransitionsTo(EntityDecl entity, string field, StateRule rule) =>
+        NodeWalker.Descendants(entity).OfType<Transition>().Any(t =>
+            string.Equals(t.Field, field, StringComparison.Ordinal)
+            && t.GetAssigned() is IdentifierExpr state
+            && rule.To.Contains(state.Name));
 }

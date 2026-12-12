@@ -228,7 +228,7 @@ See [model versioning](/Koine/reference/versioning/) and the
 | Construct | `.koi` syntax (short) | Emits | Demo location |
 |---|---|---|---|
 | Context version | `context Catalog version 2 { … }` | metadata only (glossary heading + `@since` ceiling check); byte-identical C# | `Menu version 2` |
-| `@since(n)` | `@since(2) barcode: String?` | no C#; surfaces in the glossary as `since v2`; warns (KOI1501) if above the context version | `Pizza.kcal @since(2)` |
+| `@since(n)` | `@since(2) barcode: String?` | no C#; surfaces in the glossary as `since v2`; warns (KOI1501) if above the context version; an `n` that does not fit 32 bits, or an argument that is not one whole number, is an error (KOI1502) | `Pizza.kcal @since(2)` |
 | `@deprecated("reason")` | `@deprecated("use amount") legacyAmount: Decimal` | `[Obsolete("reason")]` on the property/class + `using System;` | deprecation markers |
 | Backward-compat check | `koine check v2 --baseline v1` | compares **published** surfaces; exits non-zero on breaking changes | `examples/versioning/` |
 
