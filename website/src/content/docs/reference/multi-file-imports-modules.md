@@ -238,7 +238,7 @@ type: a value of one is refused wherever the other is expected, with that positi
 default `KOI0229`, an assignment `KOI0502`, a factory initialization `KOI0804`, an `emit` field
 `KOI0602`, a `result` `KOI0508`, an operation body `KOI1020` or argument `KOI0226`, a use-case argument
 `KOI1219`, a policy argument `KOI1034`, a read-model field `KOI1204`, a comparison `KOI0210`, the
-branches of an `if` `KOI0209`, a `contains` argument `KOI0208`), and the same holds inside `List<…>`,
+branches of an `if` `KOI0209`, a `contains` argument `KOI0208`, the fallback of a `??` `KOI0230`), and the same holds inside `List<…>`,
 for optional types, for enums and for identities. A message that names two such types names their
 contexts (`'B.Money'`, `'A.Money'`). Inside `A`, `Money` and `A.Money` are the same type, and so are
 an imported `Money` and `Money` in a context that does not declare its own. A member is read in the

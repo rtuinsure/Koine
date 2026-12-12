@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Koine.Compiler.Ast;
 
 /// <summary>
@@ -190,6 +192,44 @@ public sealed class TypeResolver
         TypeOf(expr, scope, expected).ToTypeRef();
 
     /// <summary>
+    /// The enum <paramref name="expr"/> is whatever enum it is read with as a hint (P32, D20, D23), or
+    /// <c>null</c> when it is not an enum, or when its enum is only a guess: it holds a bare member that
+    /// several enums declare, and reading it with another of those enums as the hint changes its type,
+    /// as <c>let y = Active in y</c>, <c>Active when u</c> and <c>if u then Active else Active</c> do.
+    /// Such an expression gives the other side of a comparison, or the other branch of an <c>if</c>, no
+    /// hint, as a bare shared member does not.
+    /// </summary>
+    internal TypeRef? ConcreteEnum(Expr expr, TypeScope scope) => new InferVisitor(this, scope).ConcreteEnum(expr);
+
+    /// <summary>
+    /// The enums that declare a bare member <paramref name="node"/> holds, for each member that more
+    /// than one of this context's enums declares. A name bound in <paramref name="scope"/> is a value,
+    /// not a member.
+    /// </summary>
+    private IEnumerable<string> SharedMemberOwners(KoineNode node, TypeScope scope) =>
+        Identifiers(node)
+            .Where(id => !scope.Contains(id.Name))
+            .SelectMany(id => _index.EnumsDeclaring(Context, id.Name) is { Count: > 1 } owners ? owners : [])
+            .Distinct(StringComparer.Ordinal);
+
+    /// <summary>Every identifier in <paramref name="node"/>, itself included.</summary>
+    private static IEnumerable<IdentifierExpr> Identifiers(KoineNode node)
+    {
+        if (node is IdentifierExpr id)
+        {
+            yield return id;
+        }
+
+        foreach (KoineNode child in ChildNodes.Of(node))
+        {
+            foreach (IdentifierExpr inner in Identifiers(child))
+            {
+                yield return inner;
+            }
+        }
+    }
+
+    /// <summary>
     /// The exhaustive expression-type inference. Carries the lexical <see cref="TypeScope"/> as a
     /// mutable field, pushed/restored around the sub-scopes introduced by <c>let</c> bindings and
     /// collection-aggregate lambdas. A fresh instance is created per call, so the mutable scope
@@ -211,11 +251,26 @@ public sealed class TypeResolver
 
         private TypeScope _scope;
 
+        /// <summary>
+        /// The types already worked out in this inference for an expression read in a scope with a hint
+        /// (P32, D23), shared by the visitors it starts for an <c>if</c>'s branches. A branch is read
+        /// once per hint that can change it, so an <c>else if</c> chain is not read again for each hint
+        /// at each level. A fresh inference starts a fresh table, so a read noted checked later is seen.
+        /// </summary>
+        private readonly Dictionary<(Expr Expr, TypeScope Scope, string? Hint), KoineType> _memo;
+
         public InferVisitor(TypeResolver owner, TypeScope scope, TypeRef? expected = null)
+            : this(owner, scope, expected, new Dictionary<(Expr, TypeScope, string?), KoineType>(MemoKeyComparer.Instance))
+        {
+        }
+
+        private InferVisitor(TypeResolver owner, TypeScope scope, TypeRef? expected,
+            Dictionary<(Expr, TypeScope, string?), KoineType> memo)
         {
             _owner = owner;
             _scope = scope;
             _expected = expected;
+            _memo = memo;
         }
 
         private ModelIndex Index => _owner._index;
@@ -371,8 +426,14 @@ public sealed class TypeResolver
 
         protected override KoineType VisitConditional(ConditionalExpr n)
         {
-            KoineType then = Visit(n.Then);
-            KoineType @else = Visit(n.Else);
+            // Each branch is read with the other branch's concrete enum as its hint, or else the expected
+            // type, as the checker reads it (KOI0209's branch resolution, P28; P32, D23): in
+            // `if u then (let y = Active in y) else Draft` the `let` is a Status, whichever of two enums
+            // declaring `Active` comes last, and `if u then Active else phase` is a Phase, so a Status
+            // target refuses it instead of the C# mixing `Status.Active` with a Phase. A branch with no
+            // bare member several enums declare reads the same under any hint, so it is read once.
+            KoineType then = TypeWithHint(n.Then, ConcreteEnumType(n.Else)?.Name ?? _expected?.Name);
+            KoineType @else = TypeWithHint(n.Else, ConcreteEnumType(n.Then)?.Name ?? _expected?.Name);
 
             // The result is optional if EITHER branch is optional.
             bool optional = then.IsOptional || @else.IsOptional;
@@ -389,25 +450,55 @@ public sealed class TypeResolver
             // `if p then 0 else base` with `base: Decimal`) is visible to the KOI0217 narrowing guard
             // instead of hiding behind an Int-looking `then` (#975). Non-numeric branches keep the
             // existing then-preferring behavior unchanged.
-            // A bare enum member several enums declare, in one branch, is read as the other branch's
-            // enum when that branch names one of them concretely, as the checker reads it (KOI0209's
-            // branch resolution), before any hint: `if u then Active else phase` is a Phase, so a
-            // Status target refuses it (P28) instead of the C# mixing `Status.Active` with a Phase.
             KoineType result = IsNumericType(then) && IsNumericType(@else)
                 ? WiderNumeric(then, @else)
-                : IsSharedEnumMember(n.Then) && !IsSharedEnumMember(n.Else) && OwnsMember(@else, n.Then) ? @else
                 : then;
             return result.WithOptional(optional);
         }
 
-        /// <summary>A bare name, not bound in scope, that more than one visible enum declares as a member.</summary>
-        private bool IsSharedEnumMember(Expr expr) =>
-            expr is IdentifierExpr { Name: var name } && !_scope.Contains(name)
-            && Index.EnumsDeclaring(_owner.Context, name).Count > 1;
+        /// <summary>
+        /// The enum <paramref name="expr"/> is whatever hint it is read with, in the scope this visitor has
+        /// reached, or <c>null</c> (<see cref="TypeResolver.ConcreteEnum"/>).
+        /// </summary>
+        public TypeRef? ConcreteEnum(Expr expr) => ConcreteEnumType(expr)?.ToTypeRef();
 
-        /// <summary>True when <paramref name="type"/> is one of the enums that declare the bare member <paramref name="member"/>.</summary>
-        private bool OwnsMember(KoineType type, Expr member) =>
-            member is IdentifierExpr { Name: var name } && Index.EnumsDeclaring(_owner.Context, name).Contains(type.Name);
+        private KoineType? ConcreteEnumType(Expr expr)
+        {
+            KoineType unhinted = TypeWithHint(expr, null);
+            if (unhinted.IsError || unhinted.Name is not { } name || Index.Classify(_owner.Context, name) != TypeKind.Enum)
+            {
+                return null;
+            }
+
+            return _owner.SharedMemberOwners(expr, _scope)
+                .Where(owner => owner != name)
+                .Any(owner => TypeWithHint(expr, owner).Name != name)
+                ? null
+                : unhinted;
+        }
+
+        /// <summary>
+        /// <paramref name="expr"/>'s type read with the enum <paramref name="hint"/> as the expected type, in
+        /// the scope this visitor has reached (a <c>let</c> or lambda name included). A hint is only read
+        /// by a bare member it declares, so a hint no shared member in <paramref name="expr"/> belongs to
+        /// reads the same as none.
+        /// </summary>
+        private KoineType TypeWithHint(Expr expr, string? hint)
+        {
+            if (hint is not null && !_owner.SharedMemberOwners(expr, _scope).Contains(hint, StringComparer.Ordinal))
+            {
+                hint = null;
+            }
+
+            var key = (expr, _scope, hint);
+            if (!_memo.TryGetValue(key, out KoineType? type))
+            {
+                type = new InferVisitor(_owner, _scope, hint is null ? null : new TypeRef(hint), _memo).Visit(expr);
+                _memo[key] = type;
+            }
+
+            return type;
+        }
 
         protected override KoineType VisitCoalesce(CoalesceExpr n)
         {
@@ -640,6 +731,18 @@ public sealed class TypeResolver
 
         // LambdaExpr only has meaning inside a CallExpr.
         protected override KoineType VisitLambda(LambdaExpr n) => ErrorType.Instance;
+    }
+
+    /// <summary>Compares the expression and the scope of a memo key by reference, the hint by name.</summary>
+    private sealed class MemoKeyComparer : IEqualityComparer<(Expr Expr, TypeScope Scope, string? Hint)>
+    {
+        public static readonly MemoKeyComparer Instance = new();
+
+        public bool Equals((Expr Expr, TypeScope Scope, string? Hint) x, (Expr Expr, TypeScope Scope, string? Hint) y) =>
+            ReferenceEquals(x.Expr, y.Expr) && ReferenceEquals(x.Scope, y.Scope) && string.Equals(x.Hint, y.Hint, StringComparison.Ordinal);
+
+        public int GetHashCode((Expr Expr, TypeScope Scope, string? Hint) key) =>
+            HashCode.Combine(RuntimeHelpers.GetHashCode(key.Expr), RuntimeHelpers.GetHashCode(key.Scope), key.Hint);
     }
 
     /// <summary>The element type of a <c>List&lt;T&gt;</c> or <c>Set&lt;T&gt;</c> receiver, else <c>null</c>.</summary>

@@ -158,7 +158,12 @@ enum Currency(symbol: String, decimals: Int) {
 ```
 
 A bare member (e.g. `Cancelled`) in an expression resolves against the operand's enum type; qualify
-it (`RefundStatus.Cancelled`) to disambiguate when two enums share a member name.
+it (`RefundStatus.Cancelled`) to disambiguate when two enums share a member name. A comparison operand
+is read as the other operand's enum even inside a `let` or `if` (`(let y = Cancelled in y) == status`),
+and a `contains` argument as the list's element enum; with no enum on either side it is `KOI0213`. The
+two branches of an `if` are read the same way, each with the other branch's enum or the expected type
+(`if u then (let y = Cancelled in y) else Pending`). A member bound by a `let` outside the comparison
+(`let x = Cancelled in x == status`) is still typed by declaration order (known defect D24).
 
 <!-- topic: quantity -->
 ## Quantities (`quantity`)
@@ -193,7 +198,10 @@ service operations.
 
 - Comparisons: `== != < <= > >=`  •  Arithmetic: `+ - * /`  •  Logical: `&& || !`
 - Conditional: `if cond then a else b` (chainable).
-- Null handling: `a ?? b`, `x.isPresent`, `x.isNone`. A checked optional reads as present: in the `then`
+- Null handling: `a ?? b`, `x.isPresent`, `x.isNone`. The fallback `b` must fit `a`'s type without its
+  `?`: the same declaration, or two numbers either way (`KOI0230` otherwise, e.g. `money ?? 0`); an
+  optional `b` makes the result optional, and a bare shared enum member in `b` is read as `a`'s enum. An
+  `a` that is never absent is allowed (the C# writes only `a`). A checked optional reads as present: in the `then`
   of `if x.isPresent`, a `… when x.isPresent` value, the right of `x.isPresent && …` and `x.isNone || …`,
   and the statements a `requires x.isPresent` covers. Only the C# target accepts the `&&`, `||` and
   `requires` forms, and a value built from a checked read (`x * 2`); other targets refuse them (`KOI1708`).
@@ -202,7 +210,7 @@ service operations.
   (`KOI0228`).
 - A default or derived field's value must have a type the field accepts: the same type, or `Int` for a
   `Decimal` field (`KOI0229`; optional into non-optional is `KOI0401`, `Decimal` into `Int` `KOI0217`).
-  `a ?? b` with two numeric sides has the wider type.
+  `a ?? b` with two numeric sides has the wider type; a `b` that does not fit `a` is `KOI0230` only.
 - An identity (`CustomerId`) has one member, `value`; `customer.name` is `KOI0202`. A `natural(String)`
   or `natural(Int)` key's `value` is a `String` or an `Int`. For the C# target a Guid or sequence key's
   `value` may only be compared (`==`, `!=`) with another key's value of the same kind (`KOI1707`).
@@ -438,7 +446,7 @@ cross-context reference is an error.
 
 Two same-named types in different contexts are different types: in a context with its own `Money`,
 `A.Money` is refused wherever `Money` is expected (each position's own error, e.g. `KOI0229`,
-`KOI0502`, `KOI0210`), and messages qualify both (`'B.Money'`, `'A.Money'`). A member read through
+`KOI0502`, `KOI0210`, `KOI0230` for a `??` fallback), and messages qualify both (`'B.Money'`, `'A.Money'`). A member read through
 another context's type has that context's type: with `w: A.Wallet`, `w.m` is `A.Money`. The
 exception is a shared kernel: with `A <-> B: shared-kernel { Money }`, `Money` is one type (emitted
 once into the kernel) even when both contexts declare it; a type the kernel does not list, or a third

@@ -93,7 +93,8 @@ internal static class CqrsValidator
                 // `EnumMemberToType`, and KOI1204 below then reported the mismatch it had just
                 // manufactured (#1886). It cannot mask a REAL mismatch — the hint is only honoured when
                 // the declared type genuinely declares that member.
-                var inferred = resolver.Infer(field.Projection, scope, field.Type);
+                // A value that is or holds a `??` refused with KOI0230 is not judged again (P32, D19).
+                var inferred = checker.HoldsRefusedCoalesce(field.Projection) ? null : resolver.Infer(field.Projection, scope, field.Type);
                 if (inferred is not null && index.IsKnownType(resolver.Context, field.Type!.Name)
                     && !MemberAnalysis.IsAssignable(inferred, field.Type!, index, resolver.Context))
                 {

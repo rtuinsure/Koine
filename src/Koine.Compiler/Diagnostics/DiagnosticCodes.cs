@@ -96,6 +96,7 @@ public static class DiagnosticCodes
     public const string OperationCallCycle = "KOI0227";
     public const string ConditionNotBool = "KOI0228";
     public const string MemberInitializerTypeMismatch = "KOI0229";
+    public const string CoalesceFallbackMismatch = "KOI0230";
 
     // ---- Determinism / value rules (KOI0300–0399) -------------------------
     public const string NowAsStoredDefault = "KOI0301";
@@ -371,6 +372,7 @@ public static class DiagnosticCodes
             [OperationCallCycle] = D(OperationCallCycle, "A domain-service operation calls itself, directly or through other operations.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
             [ConditionNotBool] = D(ConditionNotBool, "A condition is not a Bool, or is an optional Bool, which is never a condition.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
             [MemberInitializerTypeMismatch] = D(MemberInitializerTypeMismatch, "A member's initializer, derived or a stored default, has a type the member's declared type does not accept.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
+            [CoalesceFallbackMismatch] = D(CoalesceFallbackMismatch, "The fallback after '??' does not fit the type of the value before it.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
             [InvalidRoundingPoint] = D(InvalidRoundingPoint, "A rounding point is declared twice, or does not state exactly a places setting (a whole number from 0 to 28) and a mode setting (halfEven or halfAwayFromZero).", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
             [UnaryOperandTypeMismatch] = D(UnaryOperandTypeMismatch, "A unary '!' operand is not Bool, or a unary '-' operand is not Int/Decimal (optionally-wrapped in either case); no target has an operator for the actual operand type.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
 

@@ -255,6 +255,17 @@ value DateRange {
 The built-in `now` is recognized in command bodies (e.g. `submittedAt -> now`) but is **rejected as a stored
 default** (`field: Instant = now`) so generated models stay deterministic.
 
+A bare enum member that several enums declare (`Active` in both `Status` and `Phase`) is read as the
+**other operand's** enum, wherever it sits in the operand: bare, inside a `let`, an `if` or a value guard.
+With `st: Status`, `(let y = Active in y) == st` and `(if u then Active else Active) == st` compare two
+`Status` values, whichever enum is declared last. A `contains` argument is read the same way, as the
+collection's element enum: `ss.contains(let y = Active in y)` with `ss: List<Status>`. When neither
+operand names an enum, as in `(let y = Active in y) == Active`, the member is ambiguous: `KOI0213`, for
+a `let` and an `if` alike; qualify it (`Status.Active`). A member only the other enum declares,
+`(let y = Done in y) == st`, is still `KOI0210`. A member bound by a `let` outside the comparison,
+`let x = Active in x == st`, is still typed by declaration order, since the binding is typed before
+its use is seen (known defect D24 in the fork's specs).
+
 ## 9.6 Conditionals
 
 `if cond then a else b` is an expression (a ternary), not a statement — it always yields a value, so both
@@ -269,6 +280,13 @@ It emits a parenthesized C# ternary:
 ```csharp
 public Money Payable => ((Quantity >= 10) ? (LineTotal * 0.9m) : LineTotal);
 ```
+
+A bare enum member that several enums declare is read as the **other branch's** enum, wherever it sits
+in the branch: bare, inside a `let`, a value guard, a nested `if` or a `??`. With `Active` in both
+`Status` and `Phase`, `if u then (let y = Active in y) else Draft` is a `Status`, whichever enum is
+declared last. When the other branch names no enum either, the expected type decides
+(`a: Status = if u then (let y = Active in y) else Active`); with no expected type, a bare member in
+either branch is ambiguous (`KOI0213`), as in a comparison.
 
 Conditionals nest in the `else` branch for multi-way logic:
 
@@ -371,7 +389,7 @@ excluded from non-null construction guards. Three expression forms work with opt
 
 | Koine | Meaning | Emitted C# |
 |-------|---------|------------|
-| `a ?? b` | coalesce — `a` if present, else `b` | `(a ?? b)` |
+| `a ?? b` | coalesce — `a` if present, else `b` | `(a ?? b)`, or `(a)` when `a` is never absent |
 | `field.isPresent` | true when set | `field is not null` |
 | `field.isNone` | true when absent | `field is null` |
 
@@ -394,6 +412,37 @@ public bool HasPhone => Phone is not null;
 There is no `null` literal in Koine — you never write `null`. Absence is expressed by leaving an optional
 field unset; you reach for it with `??`, `.isPresent`, and `.isNone`.
 :::
+
+### The two sides of `??`
+
+The fallback after `??` must fit the type of the value before it, without its `?`: the same type (the
+same declaration, so another context's `Money` is not this context's `Money`, while a type two contexts
+share in a shared kernel is one type), or two numbers, either way round (`maybe ?? 1.5` with
+`maybe: Int?` is a `Decimal`). An optional fallback fits too, and makes the result optional
+(`nickname ?? name` with both optional is a `String?`). Anything else is `CoalesceFallbackMismatch`
+(KOI0230), on every target:
+
+```koine
+o: Money?
+n: Int
+c: Money = o ?? n    // KOI0230: the fallback after '??' is 'Int', which does not fit 'Money' before it
+```
+
+The position the `??` stands in (a member's default, an assignment, an `emit` argument, a comparison)
+does not report the same value again, and neither does anything built on it (`-(o ?? n)`,
+`(o ?? n) ?? 3`, `(o ?? n).amount`): a refused `??` hides the position's own check until the fallback
+is fixed, so a second error there may appear only then. The fallback is read as the left side's type, so a bare enum
+member that several enums declare resolves against the left side's enum: with `s: Status?`,
+`s ?? Active` is `Status.Active`, and so is `s ?? (let y = Active in y)`; `s ?? Done`, with `Done` only
+in `Phase`, is `KOI0230`.
+
+A value before `??` that is never absent (`total ?? 0` with `total: Decimal`) is valid, and the result
+is not optional. The fallback can never be used, so the C# writes only the left side, `(Total)`, as the
+Java, PHP and Rust targets do; an `Int` before a `Decimal` fallback is written `((decimal)(N))`, the
+`Decimal` the coalesce has. "Never absent" is judged as the checked-read rules below judge it, except
+that the value before `??` is never itself a checked read: `amt ?? 0` keeps its `??` inside
+`if amt.isPresent`, while `(if amt.isPresent then amt else 0) ?? 5` and, inside a check,
+`let z = amt * 2 in z ?? 0` are written without it.
 
 ### Reading an optional value once it is checked
 
@@ -480,7 +529,7 @@ Every expression form has a direct C# rendering shown inline in the sections abo
 - **Guarded invariants** (`invariant body when cond`) → guards wrapped with the condition (`if (cond && !(body)) throw …`).
 - **`let … in`** bindings → local variables or inlined expressions in the emitted property body.
 - **`if … then … else …`** → parenthesized C# ternary (`(cond ? a : b)`).
-- **`??`** → C# null-coalescing operator (`(a ?? b)`).
+- **`??`** → C# null-coalescing operator (`(a ?? b)`); only the left side (`(a)`) when it is never absent.
 - **`.isPresent` / `.isNone`** → `field is not null` / `field is null`.
 - **Collection ops** → LINQ (`All`, `Any`, `Sum`, `Select`, `Aggregate`, `Count`, `Distinct`).
 - **String ops** → `Trim()`, `ToUpperInvariant()`, `ToLowerInvariant()`, `Length`.

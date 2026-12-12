@@ -167,7 +167,7 @@ internal sealed class ExpressionChecker
                 }
 
                 CheckNarrowed(g.Body, scope, g.Condition, positive: true, expected);
-                CheckGuardInsideAssignedValue(g, scope);
+                CheckGuardInsideAssignedValue(g, scope, expected);
                 break;
 
             case BinaryExpr b:
@@ -177,7 +177,11 @@ internal sealed class ExpressionChecker
                     MarkComparableIdentityValues(b, scope);
                 }
 
-                Check(b.Left, scope);
+                // A comparison operand is checked with the other operand's concrete enum as its expected
+                // type (P32, D20), so a shared member inside a `let` or an `if` resolves the way the
+                // comparison reads it, whichever enum is declared last.
+                var isComparison = IsComparisonOp(b.Op);
+                Check(b.Left, scope, isComparison ? ConcreteEnumType(b.Right, scope) : null);
                 if (b.Op is BinaryOp.And or BinaryOp.Or && !NarrowingMode.Legacy)
                 {
                     // The right operand runs only when the left is true (`&&`) or false (`||`), so what
@@ -186,7 +190,7 @@ internal sealed class ExpressionChecker
                 }
                 else
                 {
-                    Check(b.Right, scope);
+                    Check(b.Right, scope, isComparison ? ConcreteEnumType(b.Left, scope) : null);
                 }
 
                 if (b.Op is BinaryOp.And or BinaryOp.Or)
@@ -205,33 +209,57 @@ internal sealed class ExpressionChecker
                 break;
 
             case CoalesceExpr co:
-                _notReads.Add(co.Left);
-                Check(co.Left, scope, expected);
-                Check(co.Right, scope, expected);
-                // Resolve a bare shared enum member against the other side / expected type.
-                CheckEnumMemberResolvable(co.Left, ConcreteEnumType(co.Right, scope) ?? expected, scope);
-                CheckEnumMemberResolvable(co.Right, ConcreteEnumType(co.Left, scope) ?? expected, scope);
-                break;
+                {
+                    _notReads.Add(co.Left);
+
+                    // The left side is typed and checked with the fallback's concrete enum (or the expected
+                    // type) as its hint, as an `if`'s branch is (P32, D23): `(Active when u) ?? Draft` is a
+                    // Status whichever enum declaring `Active` comes last.
+                    TypeRef? leftHint = ConcreteEnumType(co.Right, scope) ?? expected;
+                    Check(co.Left, scope, leftHint);
+
+                    // The fallback is read as the left side's type (P32, D19): a bare shared member, a
+                    // `let`, an `if` or a guard after `??` resolves against the left side's enum.
+                    TypeRef? leftType = _resolver.Infer(co.Left, scope, leftHint);
+                    // Only an enum is a hint: any other left side leaves the expected type flowing in.
+                    TypeRef? rightHint = leftType is not null && ResolveDecl(leftType) is EnumDecl
+                        ? leftType with { IsOptional = false }
+                        : expected;
+                    Check(co.Right, scope, rightHint);
+
+                    // Resolve a bare shared enum member against the other side / expected type.
+                    CheckEnumMemberResolvable(co.Left, leftHint, scope);
+                    CheckEnumMemberResolvable(co.Right, ConcreteEnumType(co.Left, scope) ?? expected, scope);
+                    CheckCoalesceFallback(co, leftType, scope);
+                    break;
+                }
 
             case ConditionalExpr c:
                 Check(c.Condition, scope);
                 CheckCondition(c.Condition, scope);
+
+                // Each branch is typed and checked with the other branch's concrete enum type (or the
+                // expected type) as its hint, so a shared enum member doesn't depend on declaration
+                // order, whether the branch is the bare member or a `let`, a guard, a nested `if` or a
+                // `??` holding it (P32, D23); flag genuinely unresolvable members (KOI0213). A branch
+                // whose enum is only a guess (TypeResolver.ConcreteEnum) gives the other no hint, so
+                // two such branches with no expected type leave a bare member KOI0213, as a comparison
+                // does.
+                TypeRef? thenCtx = ConcreteEnumType(c.Else, scope) ?? expected;
+                TypeRef? elseCtx = ConcreteEnumType(c.Then, scope) ?? expected;
+
                 // `if cond then a else b`: cond narrows a (true) / b (false).
-                CheckNarrowed(c.Then, scope, c.Condition, positive: true, expected);
-                CheckNarrowed(c.Else, scope, c.Condition, positive: false, expected);
+                CheckNarrowed(c.Then, scope, c.Condition, positive: true, thenCtx);
+                CheckNarrowed(c.Else, scope, c.Condition, positive: false, elseCtx);
                 NoteGuardedMemberPath(c.Then, c.Condition, positive: true, scope);
                 NoteGuardedMemberPath(c.Else, c.Condition, positive: false, scope);
 
-                // Resolve each branch against the other branch's concrete enum type
-                // (or the expected type) so a shared enum member doesn't depend on
-                // declaration order; flag genuinely unresolvable members (KOI0213).
-                TypeRef? thenCtx = ConcreteEnumType(c.Else, scope) ?? expected;
-                TypeRef? elseCtx = ConcreteEnumType(c.Then, scope) ?? expected;
                 CheckEnumMemberResolvable(c.Then, thenCtx, scope);
                 CheckEnumMemberResolvable(c.Else, elseCtx, scope);
-                TypeRef? thenType = ResolveEnumOperand(c.Then, thenCtx, scope) ?? _resolver.Infer(c.Then, scope);
-                TypeRef? elseType = ResolveEnumOperand(c.Else, elseCtx, scope) ?? _resolver.Infer(c.Else, scope);
-                if (thenType is not null && elseType is not null && !Compatible(thenType, elseType))
+                TypeRef? thenType = ResolveEnumOperand(c.Then, thenCtx, scope) ?? _resolver.Infer(c.Then, scope, thenCtx);
+                TypeRef? elseType = ResolveEnumOperand(c.Else, elseCtx, scope) ?? _resolver.Infer(c.Else, scope, elseCtx);
+                if (thenType is not null && elseType is not null && !Compatible(thenType, elseType)
+                    && !HoldsRefusedCoalesce(c.Then) && !HoldsRefusedCoalesce(c.Else))
                 {
                     var (thenName, elseName) = Names(thenType, elseType, full: false, optional: false);
                     Report(DiagnosticCodes.IncompatibleConditionalBranches,
@@ -253,6 +281,54 @@ internal sealed class ExpressionChecker
                 break;
         }
     }
+
+    /// <summary>
+    /// The <c>??</c> expressions refused by <see cref="CheckCoalesceFallback"/> (P32, D19). The position
+    /// the value is written in (an assignment, an <c>emit</c> argument, a member's default, a comparison)
+    /// does not judge it again: <see cref="TypeWhereExpected"/> gives it no type.
+    /// </summary>
+    private readonly HashSet<Expr> _refusedCoalesces = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>
+    /// True when <paramref name="value"/> is, or holds, a <c>??</c> already refused with <c>KOI0230</c>
+    /// (P32, D19): its type is built on a fallback that does not fit, so no check judges it again until
+    /// the fallback is fixed (<c>-(os ?? 5)</c>, <c>(os ?? 5) ?? 3</c>, <c>(oi ?? "x").length</c>).
+    /// </summary>
+    internal bool HoldsRefusedCoalesce(Expr value) => _refusedCoalesces.Count > 0 && Holds(value);
+
+    private bool Holds(KoineNode node) =>
+        (node is Expr e && _refusedCoalesces.Contains(e)) || ChildNodes.Of(node).Any(Holds);
+
+    /// <summary>
+    /// Refuses a <c>??</c> whose fallback does not fit the left side's type without its <c>?</c> (P32,
+    /// D19): the same declaration, or two numbers, either way round, as <see cref="Compatible"/> judges a
+    /// comparison. The fallback is typed with the left side's type as its hint, so a bare shared enum
+    /// member, a <c>let</c>, an <c>if</c> or a guard resolves against the left side's enum. An optional
+    /// fallback fits (the result is then optional), and a side whose type is not known is not judged.
+    /// </summary>
+    private void CheckCoalesceFallback(CoalesceExpr co, TypeRef? leftType, TypeScope scope)
+    {
+        // A side that holds a refused `??` has no type to judge: `(os ?? 5) ?? 3` is reported once.
+        if (leftType is null || HoldsRefusedCoalesce(co.Left) || HoldsRefusedCoalesce(co.Right))
+        {
+            return;
+        }
+
+        TypeRef left = leftType with { IsOptional = false };
+        TypeRef? fallback = _resolver.Infer(co.Right, scope, left);
+        if (fallback is null || Compatible(left, fallback))
+        {
+            return;
+        }
+
+        var (fallbackName, leftName) = Names(fallback, left);
+        Report(DiagnosticCodes.CoalesceFallbackMismatch,
+            $"the fallback after '??' is '{fallbackName}', which does not fit '{leftName}' before it", co);
+        _refusedCoalesces.Add(co);
+    }
+
+    private static bool IsComparisonOp(BinaryOp op) =>
+        op is BinaryOp.Eq or BinaryOp.Neq or BinaryOp.Lt or BinaryOp.Le or BinaryOp.Gt or BinaryOp.Ge;
 
     /// <summary>
     /// Checks a <c>let x = e (, y = e)* in body</c>: each binding's value is checked
@@ -456,13 +532,15 @@ internal sealed class ExpressionChecker
             return;
         }
 
-        TypeRef? rawLeft = _resolver.Infer(b.Left, scope);
-        TypeRef? rawRight = _resolver.Infer(b.Right, scope);
-
         // Disambiguating context must come from a CONCRETE enum source (a field, a
         // qualified ref, or an unambiguous member) — not another ambiguous member.
         TypeRef? concreteLeft = ConcreteEnumType(b.Left, scope);
         TypeRef? concreteRight = ConcreteEnumType(b.Right, scope);
+
+        // Each operand is typed with the other's concrete enum as its hint (P32, D20), so a shared member
+        // inside a `let` or an `if` is read as the enum it is compared with.
+        TypeRef? rawLeft = _resolver.Infer(b.Left, scope, concreteRight ?? expected);
+        TypeRef? rawRight = _resolver.Infer(b.Right, scope, concreteLeft ?? expected);
 
         // A bare enum member shared by ≥2 enums must be resolvable from the other
         // operand's concrete type or, failing that, the expected type flowing in
@@ -477,6 +555,12 @@ internal sealed class ExpressionChecker
         // compares correctly.
         TypeRef? left = ResolveEnumOperand(b.Left, concreteRight ?? expected, scope) ?? rawLeft;
         TypeRef? right = ResolveEnumOperand(b.Right, concreteLeft ?? expected, scope) ?? rawRight;
+
+        // An operand holding a refused `??` (KOI0230) has no type to compare (P32, D19).
+        if (HoldsRefusedCoalesce(b.Left) || HoldsRefusedCoalesce(b.Right))
+        {
+            return;
+        }
 
         // Operands must be comparable to each other: same type, or both numeric.
         // (Subsumes the Instant rule: Instant is only comparable to Instant.)
@@ -1075,7 +1159,9 @@ internal sealed class ExpressionChecker
             return new TypeRef(typeId.Name);
         }
 
-        TypeRef? inferred = _resolver.Infer(operand, scope);
+        // Any other operand: its enum, unless that is only a guess, as in `let y = Active in y` or
+        // `if u then Active else Active` (P32, D20, D23). Such an operand gives the other side no hint.
+        TypeRef? inferred = _resolver.ConcreteEnum(operand, scope);
         return inferred is not null && ResolveDecl(inferred) is EnumDecl ? inferred : null;
     }
 
@@ -1196,7 +1282,9 @@ internal sealed class ExpressionChecker
     /// (via <see cref="TypeResolver"/>'s non-error best-guess type) should skip instead, since doing
     /// so would just echo the same defect.
     /// </summary>
-    private bool IsAlreadyInvalid(Expr operand) => _reportedInvalid.Contains(operand);
+    /// <remarks>An operand that holds a <c>??</c> refused with <c>KOI0230</c> is invalid too (P32, D19), so
+    /// <c>-(os ?? 5)</c> is not also <c>KOI0222</c> and <c>(om ?? 5) + 1</c> not also <c>KOI0215</c>.</remarks>
+    private bool IsAlreadyInvalid(Expr operand) => _reportedInvalid.Contains(operand) || HoldsRefusedCoalesce(operand);
 
     /// <summary>
     /// Marks <paramref name="expr"/> as reported so an outer check consulting
@@ -1420,7 +1508,8 @@ internal sealed class ExpressionChecker
 
         Check(ma.Target, scope);
         var op = ma.MemberName;
-        TypeRef? target = _resolver.Infer(ma.Target, scope);
+        // A receiver that holds a refused `??` (KOI0230) has no type to judge (P32, D19).
+        TypeRef? target = HoldsRefusedCoalesce(ma.Target) ? null : _resolver.Infer(ma.Target, scope);
 
         // Presence checks require an optional receiver (else they are meaningless,
         // and `is null` on a non-nullable value type does not even compile).
@@ -1565,7 +1654,8 @@ internal sealed class ExpressionChecker
 
         Check(call.Target, scope);
         var op = call.Method;
-        TypeRef? target = _resolver.Infer(call.Target, scope);
+        // A receiver that holds a refused `??` (KOI0230) has no type to judge (P32, D19).
+        TypeRef? target = HoldsRefusedCoalesce(call.Target) ? null : _resolver.Infer(call.Target, scope);
 
         // A call op on an optional receiver (not narrowed to present) risks null.
         if (IsUnguardedOptional(call.Target, target, scope))
@@ -1654,12 +1744,15 @@ internal sealed class ExpressionChecker
         }
         else if (BuiltinOps.StringCallOps.Contains(op) || BuiltinOps.CollectionElementCallOps.Contains(op))
         {
+            // A collection's `contains` argument is checked with the element's enum as its expected type
+            // (P32, D20), as a comparison operand is: `ss.contains(let y = Active in y)` is a Status.
+            var collectionContains = op == "contains" && target is not null && IsIterable(target);
+            TypeRef? elementEnum = collectionContains ? ElementEnum(target) : null;
             foreach (Expr arg in call.Args)
             {
-                Check(arg, scope);
+                Check(arg, scope, elementEnum);
             }
 
-            var collectionContains = op == "contains" && target is not null && IsIterable(target);
             if (target is not null && target.Name != "String" && !collectionContains)
             {
                 Report(DiagnosticCodes.StringOperationOnNonString, $"string operation '{op}' cannot be applied to '{target.Name}'", call);
@@ -1984,7 +2077,9 @@ internal sealed class ExpressionChecker
     /// <summary>Type-checks the argument of a string/collection call op.</summary>
     private void CheckCallArgumentType(string op, TypeRef? target, Expr arg, bool collectionContains, TypeScope scope, CallExpr call)
     {
-        TypeRef? argType = _resolver.Infer(arg, scope);
+        // An argument holding a refused `??` (KOI0230) is not judged again (P32, D19).
+        TypeRef? argType = HoldsRefusedCoalesce(arg) ? null
+            : _resolver.Infer(arg, scope, collectionContains ? ElementEnum(target) : null);
         if (argType is null)
         {
             return;
@@ -2006,6 +2101,10 @@ internal sealed class ExpressionChecker
                 $"string operation '{op}' expects a string argument, but got '{argType.Name}'", call);
         }
     }
+
+    /// <summary>The element type of the collection <paramref name="target"/> when it is an enum, else <c>null</c>.</summary>
+    private TypeRef? ElementEnum(TypeRef? target) =>
+        TypeResolver.ElementOf(target) is { } element && ResolveDecl(element) is EnumDecl ? element : null;
 
     /// <summary>
     /// Checks the condition of a conditional assignment (<c>field -&gt; value when condition</c>) is a
@@ -2069,10 +2168,12 @@ internal sealed class ExpressionChecker
     /// the value and drop the condition, so it is refused here, where the <c>let</c> and lambda names
     /// the value reads are in scope.
     /// </summary>
-    private void CheckGuardInsideAssignedValue(GuardExpr guard, TypeScope scope)
+    private void CheckGuardInsideAssignedValue(GuardExpr guard, TypeScope scope, TypeRef? expected)
     {
+        // The body is typed with the guard's expected type as its hint, so the message names the enum a
+        // shared member is read as (P32, D23): `if u then (Active when u) else Draft` is a Status.
         if (_assignedField is null || _assignmentGuards.Contains(guard)
-            || _resolver.Infer(guard.Body, scope) is not { } type
+            || _resolver.Infer(guard.Body, scope, expected) is not { } type
             || type is { Name: "Bool", IsOptional: false })
         {
             return;
@@ -2238,8 +2339,10 @@ internal sealed class ExpressionChecker
     /// that enum declares it (several enums may share a member name), and a read the same expression
     /// guards with <c>isPresent</c> is present (<see cref="EffectiveType"/>). Reports nothing.
     /// </summary>
+    /// <remarks>A value that is or holds a <c>??</c> refused with <c>KOI0230</c> has no type here, so the
+    /// position it is written in does not report it again (P32, D19).</remarks>
     internal TypeRef? TypeWhereExpected(Expr value, TypeRef target, TypeScope scope) =>
-        ResolveEnumOperand(value, target, scope) ?? EffectiveType(value, scope, target);
+        HoldsRefusedCoalesce(value) ? null : ResolveEnumOperand(value, target, scope) ?? EffectiveType(value, scope, target);
 
     /// <summary>Validates an emit payload value against the event field's declared type.</summary>
     public void CheckEmitArg(Expr value, TypeRef field, string eventName, string fieldName, TypeScope scope)

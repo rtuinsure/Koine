@@ -2273,6 +2273,7 @@ const Koine.Compiler.Diagnostics.DiagnosticCodes.InvalidOperationCall = "KOI0226
 const Koine.Compiler.Diagnostics.DiagnosticCodes.OperationCallCycle = "KOI0227" -> string!
 const Koine.Compiler.Diagnostics.DiagnosticCodes.ConditionNotBool = "KOI0228" -> string!
 const Koine.Compiler.Diagnostics.DiagnosticCodes.MemberInitializerTypeMismatch = "KOI0229" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.CoalesceFallbackMismatch = "KOI0230" -> string!
 const Koine.Compiler.Diagnostics.DiagnosticCodes.IntegerLiteralUnsupportedByTarget = "KOI1706" -> string!
 Koine.Compiler.Emit.EmitConstruct.WideIntegerLiteral = 19 -> Koine.Compiler.Emit.EmitConstruct
 const Koine.Compiler.Diagnostics.DiagnosticCodes.OperationCallUnsupportedByTarget = "KOI1705" -> string!
