@@ -193,6 +193,9 @@ service operations.
 - A condition (`requires`, `invariant`, `if`, `when`, `&&`, `||`, `!`, `all`/`any`/`none`) must be a plain
   `Bool`. A `Bool?` never is, even after `isPresent`: write `x == true`, `x != false` or `x ?? false`
   (`KOI0228`).
+- A default or derived field's value must have a type the field accepts: the same type, or `Int` for a
+  `Decimal` field (`KOI0229`; optional into non-optional is `KOI0401`, `Decimal` into `Int` `KOI0217`).
+  `a ?? b` with two numeric sides has the wider type.
 - An identity (`CustomerId`) has one member, `value`; `customer.name` is `KOI0202`. A `natural(String)`
   or `natural(Int)` key's `value` is a `String` or an `Int`. For the C# target a Guid or sequence key's
   `value` may only be compared (`==`, `!=`) with another key's value of the same kind (`KOI1707`).

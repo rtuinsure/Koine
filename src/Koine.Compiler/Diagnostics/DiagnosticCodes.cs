@@ -95,6 +95,7 @@ public static class DiagnosticCodes
     public const string InvalidOperationCall = "KOI0226";
     public const string OperationCallCycle = "KOI0227";
     public const string ConditionNotBool = "KOI0228";
+    public const string MemberInitializerTypeMismatch = "KOI0229";
 
     // ---- Determinism / value rules (KOI0300–0399) -------------------------
     public const string NowAsStoredDefault = "KOI0301";
@@ -366,6 +367,7 @@ public static class DiagnosticCodes
             [InvalidOperationCall] = D(InvalidOperationCall, "An expression calls a domain-service operation it cannot call: the service has no such operation, the service has an operation without a body, the operation is named 'round', the arguments do not match the parameters, or the call is the value of a default or of a field with a state machine.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
             [OperationCallCycle] = D(OperationCallCycle, "A domain-service operation calls itself, directly or through other operations.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
             [ConditionNotBool] = D(ConditionNotBool, "A condition is not a Bool, or is an optional Bool, which is never a condition.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
+            [MemberInitializerTypeMismatch] = D(MemberInitializerTypeMismatch, "A member's initializer, derived or a stored default, has a type the member's declared type does not accept.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
             [InvalidRoundingPoint] = D(InvalidRoundingPoint, "A rounding point is declared twice, or does not state exactly a places setting (a whole number from 0 to 28) and a mode setting (halfEven or halfAwayFromZero).", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
             [UnaryOperandTypeMismatch] = D(UnaryOperandTypeMismatch, "A unary '!' operand is not Bool, or a unary '-' operand is not Int/Decimal (optionally-wrapped in either case); no target has an operator for the actual operand type.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
 

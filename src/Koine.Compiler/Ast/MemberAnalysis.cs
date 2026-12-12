@@ -81,7 +81,18 @@ public static class MemberAnalysis
     /// numeric widening (<c>Int</c> -&gt; <c>Decimal</c>). Ignores optionality.
     /// </summary>
     public static bool IsAssignable(TypeRef value, TypeRef target) =>
-        TypeShapeEquals(value, target) || (value.Name == "Int" && target.Name == "Decimal");
+        (TypeShapeEquals(value, target) && ArgumentOptionalityEquals(value, target))
+        || (value.Name == "Int" && target.Name == "Decimal");
+
+    /// <summary>
+    /// True when the generic arguments of two same-shaped types agree on optionality, recursively:
+    /// a <c>List&lt;Int&gt;</c> is not a <c>List&lt;Int?&gt;</c>, and C# converts neither way (P28).
+    /// </summary>
+    private static bool ArgumentOptionalityEquals(TypeRef a, TypeRef b) =>
+        (a.Element is null || b.Element is null
+            || (a.Element.IsOptional == b.Element.IsOptional && ArgumentOptionalityEquals(a.Element, b.Element)))
+        && (a.Value is null || b.Value is null
+            || (a.Value.IsOptional == b.Value.IsOptional && ArgumentOptionalityEquals(a.Value, b.Value)));
 
     /// <summary>The factory parameters whose declared type IS the entity's identity type
     /// (a simple, non-optional ref to <see cref="EntityDecl.IdentityName"/>). On a non-generatable

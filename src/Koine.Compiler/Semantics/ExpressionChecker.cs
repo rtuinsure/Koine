@@ -237,7 +237,9 @@ internal sealed class ExpressionChecker
 
             // The binding's value is in scope for the bindings that follow and the body
             // (an undeterminable value resolves to ErrorType).
-            bound = bound.With(binding.Name, _resolver.TypeOf(binding.Value, bound));
+            // Typed with the let's expected type as the hint, as the resolver and the C# type it
+            // (P28): `let x = Active in if u then x else Draft` binds a Status for a Status target.
+            bound = bound.With(binding.Name, _resolver.TypeOf(binding.Value, bound, expected));
         }
         Check(let.Body, bound, expected);
     }
@@ -1060,22 +1062,30 @@ internal sealed class ExpressionChecker
     /// <see cref="CallExpr"/>, not the bare identifier/member the guard names, so
     /// <see cref="IsGuardedRead"/> does not match it.
     /// </summary>
-    public TypeRef? EffectiveType(Expr expr, TypeScope scope)
+    public TypeRef? EffectiveType(Expr expr, TypeScope scope) => EffectiveType(expr, scope, expected: null);
+
+    /// <summary>
+    /// <see cref="EffectiveType(Expr, TypeScope)"/> with the type the value is written into as the
+    /// resolver's hint, so a bare enum member that several enums declare is read as that type's own,
+    /// wherever it sits in the expression (inside an <c>if</c>, a <c>??</c> or a <c>let</c>, not only at
+    /// the top), as <c>KOI1204</c> reads a read-model projection.
+    /// </summary>
+    private TypeRef? EffectiveType(Expr expr, TypeScope scope, TypeRef? expected)
     {
         if (expr is ConditionalExpr { Condition: var cond, Then: var then, Else: var @else })
         {
-            if (IsGuardedRead(then, cond, positive: true) && _resolver.Infer(@else, scope) is not { IsOptional: true })
+            if (IsGuardedRead(then, cond, positive: true) && _resolver.Infer(@else, scope, expected) is not { IsOptional: true })
             {
-                return _resolver.Infer(then, scope) is { } t ? t with { IsOptional = false } : null;
+                return _resolver.Infer(then, scope, expected) is { } t ? t with { IsOptional = false } : null;
             }
 
-            if (IsGuardedRead(@else, cond, positive: false) && _resolver.Infer(then, scope) is not { IsOptional: true })
+            if (IsGuardedRead(@else, cond, positive: false) && _resolver.Infer(then, scope, expected) is not { IsOptional: true })
             {
-                return _resolver.Infer(@else, scope) is { } t ? t with { IsOptional = false } : null;
+                return _resolver.Infer(@else, scope, expected) is { } t ? t with { IsOptional = false } : null;
             }
         }
 
-        return _resolver.Infer(expr, scope);
+        return _resolver.Infer(expr, scope, expected);
     }
 
     /// <summary>
@@ -1562,7 +1572,7 @@ internal sealed class ExpressionChecker
             }
 
             Check(arg, scope, parameter.Type);
-            TypeRef? type = ResolveEnumOperand(arg, parameter.Type, scope) ?? EffectiveType(arg, scope);
+            TypeRef? type = TypeWhereExpected(arg, parameter.Type, scope);
             if (type is null)
             {
                 continue;
@@ -1867,7 +1877,7 @@ internal sealed class ExpressionChecker
             value = guard.Body;
         }
 
-        TypeRef? type = ResolveEnumOperand(value, field, scope) ?? EffectiveType(value, scope);
+        TypeRef? type = TypeWhereExpected(value, field, scope);
         if (type is null)
         {
             return;
@@ -1895,7 +1905,7 @@ internal sealed class ExpressionChecker
     {
         CheckAssignedValue(value, field, fieldName, scope);
 
-        TypeRef? type = ResolveEnumOperand(value, field, scope) ?? EffectiveType(value, scope);
+        TypeRef? type = TypeWhereExpected(value, field, scope);
         if (type is null)
         {
             return;
@@ -1918,7 +1928,7 @@ internal sealed class ExpressionChecker
     {
         Check(body, scope, returnType);
 
-        TypeRef? type = ResolveEnumOperand(body, returnType, scope) ?? EffectiveType(body, scope);
+        TypeRef? type = TypeWhereExpected(body, returnType, scope);
         if (type is null)
         {
             return;
@@ -1941,7 +1951,7 @@ internal sealed class ExpressionChecker
     {
         Check(value, scope, returnType);
 
-        TypeRef? type = ResolveEnumOperand(value, returnType, scope) ?? EffectiveType(value, scope);
+        TypeRef? type = TypeWhereExpected(value, returnType, scope);
         if (type is null)
         {
             return;
@@ -1966,14 +1976,14 @@ internal sealed class ExpressionChecker
     /// guards with <c>isPresent</c> is present (<see cref="EffectiveType"/>). Reports nothing.
     /// </summary>
     internal TypeRef? TypeWhereExpected(Expr value, TypeRef target, TypeScope scope) =>
-        ResolveEnumOperand(value, target, scope) ?? EffectiveType(value, scope);
+        ResolveEnumOperand(value, target, scope) ?? EffectiveType(value, scope, target);
 
     /// <summary>Validates an emit payload value against the event field's declared type.</summary>
     public void CheckEmitArg(Expr value, TypeRef field, string eventName, string fieldName, TypeScope scope)
     {
         Check(value, scope, field);
 
-        TypeRef? type = ResolveEnumOperand(value, field, scope) ?? EffectiveType(value, scope);
+        TypeRef? type = TypeWhereExpected(value, field, scope);
         if (type is null)
         {
             return;
@@ -1992,7 +2002,7 @@ internal sealed class ExpressionChecker
     }
 
     /// <summary>Renders a type reference in Koine source syntax for diagnostics.</summary>
-    private static string FullName(TypeRef t)
+    internal static string FullName(TypeRef t)
     {
         var s = t switch
         {
@@ -2012,8 +2022,7 @@ internal sealed class ExpressionChecker
     /// same shape, or an implicit numeric widening (<c>Int</c> -> <c>Decimal</c>).
     /// Unlike <see cref="Compatible"/> it does NOT allow numeric narrowing.
     /// </summary>
-    private static bool Assignable(TypeRef value, TypeRef field) =>
-        SameShape(value, field) || (value.Name == "Int" && field.Name == "Decimal");
+    private static bool Assignable(TypeRef value, TypeRef field) => MemberAnalysis.IsAssignable(value, field);
 
     /// <summary>Structural type equivalence, recursing into generic arguments (ignores optionality).</summary>
     private static bool SameShape(TypeRef a, TypeRef b)
