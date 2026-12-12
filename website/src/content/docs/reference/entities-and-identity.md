@@ -106,6 +106,10 @@ customer. This keeps aggregates small and the boundaries between them explicit �
 `CustomerId`, not a `Customer`. The same `CustomerId` type flows through factory parameters, command
 arguments, events, and repository finders.
 
+An identity carries one member, `value`, the underlying key (`customer.value`). It has no other
+members: `customer.name` reads nothing on the referenced `Customer` and is `UnknownMember` (KOI0202).
+To use the customer's data, load the customer, or carry what you need in the command or event.
+
 :::tip
 The convention is load-bearing for tooling, too. In the editor, hovering or go-to-definition on a
 `CustomerId` reference jumps to the `entity … identified by CustomerId` that owns it — even when

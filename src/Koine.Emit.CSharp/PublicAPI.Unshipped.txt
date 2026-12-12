@@ -11,3 +11,4 @@ Koine.Compiler.CSharpEmitterProvider.Create(Koine.Compiler.Emit.EmitterOptions! 
 Koine.Compiler.CSharpEmitterProvider.DisplayName.get -> string!
 Koine.Compiler.CSharpEmitterProvider.FileExtension.get -> string!
 Koine.Compiler.CSharpEmitterProvider.Target.get -> string!
+Koine.Compiler.CSharpEmitter.UnsupportedConstructs.get -> System.Collections.Generic.IReadOnlySet<Koine.Compiler.Emit.EmitConstruct>!

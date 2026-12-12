@@ -21,6 +21,15 @@ public sealed partial class CSharpEmitter : IEmitter
     /// <inheritdoc />
     public bool DelegatesUnboundUseCases => true;
 
+    /// <summary>
+    /// C# maps Koine's <c>Int</c> to the 32-bit <c>int</c>, so an integer literal outside its range has
+    /// no correct C# spelling (P26, D5): written as is it is a <c>uint</c> or <c>long</c>, cast it does
+    /// not compile, and <c>unchecked</c> changes its value. Java, Kotlin and Rust map <c>Int</c> to
+    /// 64 bits and keep accepting it.
+    /// </summary>
+    public IReadOnlySet<EmitConstruct> UnsupportedConstructs { get; } =
+        System.Collections.Frozen.FrozenSet.ToFrozenSet([EmitConstruct.WideIntegerLiteral]);
+
     private const string Indent = "    ";
 
     private readonly CSharpEmitterOptions _options;
@@ -1532,6 +1541,33 @@ public sealed partial class CSharpEmitter : IEmitter
 
     private static bool HasCtorDefault(Member m) => m.Initializer is not null || m.Type.IsOptional;
 
+    /// <summary>
+    /// An empty instance of a required list, set or map, for a factory that leaves the collection
+    /// unset (P26, D3). The constructor copies its argument (<c>new List&lt;T&gt;(lines)</c>), so the
+    /// <c>default!</c> it used to get threw <see cref="ArgumentNullException"/>. Null for any other type.
+    /// </summary>
+    private static string? EmptyCollection(TypeRef type, CSharpTypeMapper typeMapper)
+    {
+        if (type.IsOptional)
+        {
+            return null;
+        }
+
+        var mapped = typeMapper.Map(type);
+        foreach (var (contract, concrete) in new[]
+                 {
+                     ("IReadOnlyList<", "List<"), ("IReadOnlySet<", "HashSet<"), ("IReadOnlyDictionary<", "Dictionary<"),
+                 })
+        {
+            if (mapped.StartsWith(contract, StringComparison.Ordinal))
+            {
+                return "new " + concrete + mapped[contract.Length..] + "()";
+            }
+        }
+
+        return null;
+    }
+
     private void WriteInvariantGuards(
         StringBuilder sb,
         string typeName,
@@ -2088,7 +2124,8 @@ public sealed partial class CSharpEmitter : IEmitter
 
         // 3. Construct. Each ctor member draws its value, in priority order, from: an
         //    explicit `field <- expr` (named arg); a same-named parameter (auto-bind);
-        //    the constructor's own default; or `default!` when required+unset (KOI0806).
+        //    the constructor's own default; an empty collection for a required list, set or map
+        //    left unset (P26, D3); or `default!` for any other required+unset member (KOI0806).
         // First-wins on a (validation-rejected) duplicate init, so emission never throws.
         var initByField = new Dictionary<string, Expr>(StringComparer.Ordinal);
         foreach (Initialization i in inits)
@@ -2113,7 +2150,7 @@ public sealed partial class CSharpEmitter : IEmitter
             }
             else if (!HasCtorDefault(m))
             {
-                args.Add($"{paramName}: default!");
+                args.Add($"{paramName}: {EmptyCollection(m.Type, typeMapper) ?? "default!"}");
             }
             // else: omit — the constructor's C# default value supplies it.
         }

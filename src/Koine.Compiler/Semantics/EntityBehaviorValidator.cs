@@ -134,6 +134,7 @@ internal static class EntityBehaviorValidator
                 {
                     case RequiresClause req:
                         checker.Check(req.Condition, scope);
+                        checker.CheckCondition(req.Condition, scope);
                         break;
 
                     case Transition tr:
@@ -401,6 +402,7 @@ internal static class EntityBehaviorValidator
                 {
                     case RequiresClause req:
                         checker.Check(req.Condition, scope);
+                        checker.CheckCondition(req.Condition, scope);
                         break;
 
                     case Initialization init:
@@ -963,6 +965,7 @@ internal static class EntityBehaviorValidator
                 if (rule.Guard is not null)
                 {
                     checker.Check(rule.Guard, scope);
+                    checker.CheckCondition(rule.Guard, scope);
                 }
             }
         }

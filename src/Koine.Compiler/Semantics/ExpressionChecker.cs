@@ -1,5 +1,6 @@
 using Koine.Compiler.Ast;
 using Koine.Compiler.Diagnostics;
+using Koine.Compiler.Emit;
 
 namespace Koine.Compiler.Semantics;
 
@@ -32,6 +33,12 @@ internal sealed class ExpressionChecker
     // independently "discover" and re-report the identical defect (#1525, an echo, not a second
     // defect); consulting this set lets it recognize "already reported" and skip.
     private readonly HashSet<Expr> _reportedInvalid = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>
+    /// The literal <c>2147483648</c> directly under a minus sign: <c>-2147483648</c> is the lowest
+    /// <c>Int</c>, so that one literal is allowed although it does not fit on its own (P26, D5).
+    /// </summary>
+    private readonly HashSet<Expr> _lowestIntLiterals = new(ReferenceEqualityComparer.Instance);
 
     public ExpressionChecker(
         ModelIndex index,
@@ -81,10 +88,26 @@ internal sealed class ExpressionChecker
                 }
                 break;
 
-            case LiteralExpr:
+            case LiteralExpr lit:
+                CheckIntegerLiteralRange(lit);
                 break;
 
             case UnaryExpr u:
+                if (u.Op == UnaryOp.Not)
+                {
+                    // A non-Bool operand is KOI0222's (CheckUnaryOperandType); an optional Bool is this check's.
+                    Check(u.Operand, scope);
+                    CheckCondition(u.Operand, scope, presenceOnly: true);
+                    CheckUnaryOperandType(u, scope);
+                    break;
+                }
+
+                if (u.Op == UnaryOp.Negate && u.Operand is LiteralExpr { Kind: LiteralKind.Int, Text: var digits }
+                    && digits.TrimStart('0') == "2147483648")
+                {
+                    _lowestIntLiterals.Add(u.Operand);
+                }
+
                 Check(u.Operand, scope);
                 CheckUnaryOperandType(u, scope);
                 break;
@@ -113,6 +136,7 @@ internal sealed class ExpressionChecker
                 else
                 {
                     Check(g.Condition, scope);
+                    CheckCondition(g.Condition, scope);
                     if (_resolver.Infer(g.Body, scope) is { } bodyType && bodyType is not { Name: "Bool", IsOptional: false })
                     {
                         _index.NoteValueGuard(g);
@@ -126,6 +150,12 @@ internal sealed class ExpressionChecker
             case BinaryExpr b:
                 Check(b.Left, scope);
                 Check(b.Right, scope);
+                if (b.Op is BinaryOp.And or BinaryOp.Or)
+                {
+                    CheckCondition(b.Left, scope);
+                    CheckCondition(b.Right, scope);
+                }
+
                 CheckComparison(b, scope, expected);
                 CheckArithmeticNullSafety(b, scope);
                 CheckValueObjectScalarArithmetic(b, scope);
@@ -145,6 +175,7 @@ internal sealed class ExpressionChecker
 
             case ConditionalExpr c:
                 Check(c.Condition, scope);
+                CheckCondition(c.Condition, scope);
                 // `if cond then a else b`: cond narrows a (true) / b (false).
                 CheckNarrowed(c.Then, scope, c.Condition, positive: true, expected);
                 CheckNarrowed(c.Else, scope, c.Condition, positive: false, expected);
@@ -845,6 +876,73 @@ internal sealed class ExpressionChecker
         type is { IsOptional: true } && !IsNarrowed(expr, scope);
 
     /// <summary>
+    /// Requires <paramref name="cond"/>, an expression in a condition position, to be a plain Bool
+    /// (P26, D2): a <c>requires</c>, an <c>invariant</c>, a <c>states</c> guard, a spec, the condition
+    /// of an <c>if</c> or a <c>when</c>, an operand of <c>&amp;&amp;</c>, <c>||</c> or <c>!</c>, and the
+    /// body of an <c>all</c>, <c>any</c> or <c>none</c> predicate. An optional Bool is never a condition,
+    /// even after an <c>isPresent</c> test: the model says what an absent value means, with
+    /// <c>ok == true</c>, <c>ok != false</c> or <c>ok ?? false</c>, each of which every target already
+    /// reads as a plain Bool. With <paramref name="presenceOnly"/>, a non-Bool is left to the caller's
+    /// own diagnostic.
+    /// </summary>
+    public void CheckCondition(Expr cond, TypeScope scope, bool presenceOnly = false)
+    {
+        if (IsAlreadyInvalid(cond) || ReferenceEquals(cond, _assignmentCondition))
+        {
+            return;
+        }
+
+        TypeRef? type = _resolver.Infer(cond, scope);
+        if (type is null || _index.Classify(_resolver.Context, type.Name) == TypeKind.Unknown && type.Name != "Bool")
+        {
+            return; // an unresolved name is already reported as unknown
+        }
+
+        var text = ExprDescriber.Describe(cond);
+        if (!TypeResolver.IsBool(type))
+        {
+            if (!presenceOnly)
+            {
+                Report(DiagnosticCodes.ConditionNotBool,
+                    $"a condition must be a Bool; '{text}' is '{type.Name}'", cond);
+                MarkInvalid(cond);
+            }
+
+            return;
+        }
+
+        if (!type.IsOptional)
+        {
+            return;
+        }
+
+        // A compound condition is parenthesised in the suggestions, or `if a then b else c == true`
+        // would compare only the else branch and be refused again.
+        var operand = cond is IdentifierExpr or MemberAccessExpr or CallExpr ? text : $"({text})";
+        Report(DiagnosticCodes.ConditionNotBool,
+            $"'{text}' is an optional Bool and cannot be a condition; say what an absent value means: '{operand} == true', '{operand} != false' or '{operand} ?? false'",
+            cond);
+        MarkInvalid(cond);
+    }
+
+    /// <summary>
+    /// Records an integer literal outside the 32-bit range (P26, D5). It is valid Koine: Java, Kotlin
+    /// and Rust write it as a 64-bit integer. The C# target, whose <c>Int</c> is 32 bits, refuses it in
+    /// the target capability check (<c>KOI1706</c>).
+    /// </summary>
+    private void CheckIntegerLiteralRange(LiteralExpr lit)
+    {
+        if (lit.Kind != LiteralKind.Int || int.TryParse(lit.Text, System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out _)
+            || _lowestIntLiterals.Contains(lit))
+        {
+            return;
+        }
+
+        _index.NoteWideIntegerLiteral(lit);
+    }
+
+    /// <summary>
     /// True when a value-object/entity arithmetic check already reported <paramref name="operand"/>
     /// itself as an invalid mismatch (#1525) — an outer check that would otherwise flag it again
     /// (via <see cref="TypeResolver"/>'s non-error best-guess type) should skip instead, since doing
@@ -1106,6 +1204,13 @@ internal sealed class ExpressionChecker
                 Report(DiagnosticCodes.UnknownMember,
                     $"unknown member '{op}' on type '{target.Name}'{Suggestions.For(op, _index.MemberNames(target.Qualifier ?? _resolver.Context, target.Name))}", ma);
             }
+            else if (op != "value" && _index.Classify(_resolver.Context, target.Name) == TypeKind.IdValueObject)
+            // A generated identity has one member a model can read, its backing `value` (P26, D4). An
+            // identity declared as a value object classifies as a Value, so its members stay readable.
+            {
+                Report(DiagnosticCodes.UnknownMember,
+                    $"unknown member '{op}' on type '{target.Name}': '{target.Name}' is an identity, whose only member is 'value'", ma);
+            }
             else if (_index.Classify(target.Name) is TypeKind.Primitive or TypeKind.Range)
             // A primitive (Int/Decimal/Bool/Instant) or a Range has no accessible members.
             {
@@ -1202,6 +1307,11 @@ internal sealed class ExpressionChecker
                 // A null element resolves to ErrorType (the lambda parameter's type is undeterminable).
                 TypeScope inner = scope.With(lambda.Parameter, KoineType.From(element, _index));
                 Check(lambda.Body, inner);
+                if (op is "all" or "any" or "none")
+                {
+                    CheckCondition(lambda.Body, inner);
+                }
+
                 CheckAggregateSelector(op, lambda, inner, call);
             }
             else

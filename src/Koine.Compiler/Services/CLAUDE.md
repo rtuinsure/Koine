@@ -3,7 +3,7 @@
 Loaded when you work in `src/Koine.Compiler/Services/`. The general rules are in the root `CLAUDE.md`.
 
 A construct a target cannot emit is refused in `TargetCapabilityCheck` (ADR 0033): a `KOI1701`
-notice for a construct the target can leave out, an error (`KOI1703`, `KOI1704`, `KOI1705`) for one
+notice for a construct the target can leave out, an error (`KOI1703` to `KOI1706`) for one
 it would otherwise emit wrongly. Three rules, each from a bug found here:
 
 1. **Judge refusals on the diagnostics the build is left with.** Run the target check unless

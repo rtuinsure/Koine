@@ -28,15 +28,15 @@ A construct whose cell is ❌ is left out of that target's output. Since [#2221]
 
 | Target | ✅ | 🟡 partial | 🟡 in progress | ❌ | n/a | ✅ share |
 |---|---:|---:|---:|---:|---:|---:|
-| **C#** | 47 | 0 | 2 | 0 | 0 | 96% |
-| **TypeScript** | 45 | 0 | 0 | 4 | 0 | 92% |
-| **Python** | 46 | 0 | 0 | 3 | 0 | 94% |
-| **PHP** | 41 | 0 | 0 | 8 | 0 | 84% |
-| **Rust** | 40 | 0 | 0 | 9 | 0 | 82% |
-| **Java** | 45 | 0 | 0 | 4 | 0 | 92% |
-| **Kotlin** | 43 | 0 | 0 | 6 | 0 | 88% |
+| **C#** | 47 | 0 | 2 | 1 | 0 | 94% |
+| **TypeScript** | 46 | 0 | 0 | 4 | 0 | 92% |
+| **Python** | 47 | 0 | 0 | 3 | 0 | 94% |
+| **PHP** | 42 | 0 | 0 | 8 | 0 | 84% |
+| **Rust** | 41 | 0 | 0 | 9 | 0 | 82% |
+| **Java** | 46 | 0 | 0 | 4 | 0 | 92% |
+| **Kotlin** | 44 | 0 | 0 | 6 | 0 | 88% |
 
-Counts are over the 49 rows below. In short: **C#** is complete (two layers carry open follow-ups). Conditional assignment (T23) is implemented for C# and Python so far; numeric operations on a single value (T24) and calls of a service operation from an expression (T25) for C# only. Every other target refuses a model that uses one (`KOI1703`, `KOI1704`, `KOI1705`). Use-case binding (A10) is emitted by C# only; every other target lacks it, and the rest of this paragraph leaves it aside. **TypeScript** covers every other row. **Python** covers every row but T24 and T25: batch 3 added the application, API and realtime layers. **Java** covers every other row: batch 5 added the framework-free API and realtime layers. **PHP** covers the tactical core, CQRS, the application layer, the layer-first layout, reference-only emit and source maps, and the infrastructure pipeline behaviors, but not the concrete repositories, the outbox, or the API and realtime layers. **Rust** covers the tactical core, including versioned aggregates, state-machine guards, specifications and domain services, plus the shared-kernel module, the layer-first layout, reference-only emit and the application layer; it misses the infrastructure, API and realtime layers. **Kotlin** covers the tactical core and, since [#2065](https://github.com/Atypical-Consulting/Koine/pull/2065), the strategic/CQRS layer, since [#2207](https://github.com/Atypical-Consulting/Koine/issues/2207) the application layer and, since [#2211](https://github.com/Atypical-Consulting/Koine/issues/2211)–[#2213](https://github.com/Atypical-Consulting/Koine/issues/2213), the dependency-free infrastructure layer; its remaining gaps are the API and realtime layers.
+Counts are over the 50 rows below. In short: **C#** is complete but for T26, which it refuses by design (two layers carry open follow-ups). Conditional assignment (T23) is implemented for C# and Python so far; numeric operations on a single value (T24) and calls of a service operation from an expression (T25) for C# only. Every other target refuses a model that uses one (`KOI1703`, `KOI1704`, `KOI1705`). An integer literal outside 32 bits (T26) is the reverse: every target but C# keeps it, and C# refuses it (`KOI1706`), because its `Int` is 32 bits. Use-case binding (A10) is emitted by C# only; every other target lacks it, and the rest of this paragraph leaves it aside. **TypeScript** covers every other row. **Python** covers every row but T24 and T25: batch 3 added the application, API and realtime layers. **Java** covers every other row: batch 5 added the framework-free API and realtime layers. **PHP** covers the tactical core, CQRS, the application layer, the layer-first layout, reference-only emit and source maps, and the infrastructure pipeline behaviors, but not the concrete repositories, the outbox, or the API and realtime layers. **Rust** covers the tactical core, including versioned aggregates, state-machine guards, specifications and domain services, plus the shared-kernel module, the layer-first layout, reference-only emit and the application layer; it misses the infrastructure, API and realtime layers. **Kotlin** covers the tactical core and, since [#2065](https://github.com/Atypical-Consulting/Koine/pull/2065), the strategic/CQRS layer, since [#2207](https://github.com/Atypical-Consulting/Koine/issues/2207) the application layer and, since [#2211](https://github.com/Atypical-Consulting/Koine/issues/2211)–[#2213](https://github.com/Atypical-Consulting/Koine/issues/2213), the dependency-free infrastructure layer; its remaining gaps are the API and realtime layers.
 
 ## Tactical
 
@@ -67,6 +67,7 @@ Counts are over the 49 rows below. In short: **C#** is complete (two layers carr
 | [T23](#ev-t23) | Conditional assignment (`field -> value when condition`) | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | [T24](#ev-t24) | Numeric operations on a single value (`abs`, `min`, `max`, `clamp`, `round`) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [T25](#ev-t25) | A call of a service operation from an expression (`Rates.commission(gross, rate)`) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [T26](#ev-t26) | An integer literal outside 32 bits (`3000000000`) | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ## Application / CQRS
 
@@ -411,6 +412,15 @@ An expression may call an operation of a domain service of its own context, when
 
 - **C#**: `CSharpExpressionTranslator.cs :: WriteOperationCall` (`new Rates().Commission(gross, rate)`: the generated service class is stateless and concrete); proven by `OperationCallTests`, on the compiled output and on the scenario interpreter.
 - **TypeScript**, **Python**, **PHP**, **Rust**, **Java**, **Kotlin** ❌: refused with `KOI1705`; `TargetCapabilityTests.An_operation_call_is_emitted_or_refused_never_left_out`. No issue is open for these yet.
+
+<a id="ev-t26"></a>
+
+**T26 · An integer literal outside 32 bits (`3000000000`)**
+
+Koine's `Int` is written as a 32-bit `int` in C# and as a 64-bit integer in Java, Kotlin and Rust (an arbitrary-size `int` in Python, a 64-bit `int` in PHP, a `number` in TypeScript). C# has no correct spelling for an `Int` literal outside -2147483648 to 2147483647: as written it is a `uint` or `long`, a cast does not compile, and `unchecked` changes its value. Like T24 it is part of an expression, so a ❌ here is not the `KOI1701` notice: the build fails with `KOI1706`, which configuration and `koine:disable` cannot lower. A `Decimal` value can be written `3000000000.0`; an `Int` this large cannot be generated for C#. A literal C# does not write into code is not refused: a policy's reaction (only sketched in a doc comment), a use-case binding the build leaves out, and a body that `--reference-only` stubs.
+
+- **C#** ❌: refused with `KOI1706` (P26, defect D5); `IdentityAndLiteralDefectTests.The_csharp_target_refuses_an_integer_literal_outside_32_bits`, which covers member defaults, conditions, invariants, command bodies, value objects, service operations and enum associated data.
+- **TypeScript**, **Python**, **PHP**, **Rust**, **Java**, **Kotlin** ✅: the literal is kept; `IdentityAndLiteralDefectTests.Targets_with_a_64_bit_Int_keep_the_literal`, and for Java `JavaConformanceTests.Harness_accepts_ordinary_model_javac_17_regressions` compiles it (`5000000000L`). A literal outside 64 bits is not checked on any of these targets.
 
 <a id="ev-a01"></a>
 

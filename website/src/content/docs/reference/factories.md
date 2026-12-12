@@ -129,7 +129,8 @@ The precedence Koine uses to fill each field, highest to lowest:
 1. An explicit `field -> expr` initialization.
 2. A same-named, same-typed parameter (auto-bind; see [§12.4.1](#1241-same-named-parameter-auto-bind)).
 3. A field default (`= value`) or an optional `T?`.
-4. `default!` for a required field the factory never set — which **also raises an
+4. For a required field the factory never set, an empty collection when the field is a `List`, `Set`
+   or `Map`, and `default!` for any other type. Either way it **also raises an
    `UninitializedFactoryField` warning** (non-fatal; it still compiles).
 
 So a required field is satisfied by either an auto-binding parameter or an explicit `field -> expr`.

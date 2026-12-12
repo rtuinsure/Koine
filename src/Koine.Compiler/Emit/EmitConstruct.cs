@@ -81,6 +81,13 @@ public enum EmitConstruct
     /// it is an ERROR (<c>KOI1705</c>), never the <c>KOI1701</c> notice.
     /// </summary>
     OperationCall,
+
+    /// <summary>
+    /// An integer literal outside the 32-bit range (-2147483648 to 2147483647), such as
+    /// <c>3000000000</c> [T26]. A target whose <c>Int</c> is 32 bits cannot write it as an <c>Int</c>,
+    /// and an expression cannot be left out, so a use of one there is an ERROR (<c>KOI1706</c>).
+    /// </summary>
+    WideIntegerLiteral,
 }
 
 /// <summary>Helpers for <see cref="EmitConstruct"/> declarations.</summary>
