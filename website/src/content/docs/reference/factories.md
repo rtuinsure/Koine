@@ -66,6 +66,8 @@ emitArg
 The body of a factory is a fixed sequence of clauses: zero or more `requires` guards
 ([§12.3.2](#1232-requires-guards)), zero or more field initializations (`field -> expr`)
 ([§12.5](#125-the---init-arrow)), and zero or more `emit` clauses ([§12.6](#126-creation-events)).
+They are written in that order, which is the order they run: a guard after an initialization, or an
+initialization after an `emit`, is refused (`KOI0511`, every target), naming the clause it must precede.
 
 The name `Identifier` is PascalCased in the emitted C# static method. The parameter list follows
 the same `softName ':' type_ref` convention as commands (see
@@ -258,7 +260,10 @@ public static Book Register(BookId id, Isbn isbn, string title)
 ### 12.4.1 Same-named parameter auto-bind
 
 You do not always need an explicit `->`. If a factory parameter's **name and type match a field**, it
-auto-binds to that field. In the `Open` example, `customer` and `lines` are passed straight through
+auto-binds to that field. The types match only when they are the same declaration: in context `A`,
+`create make(m: A.Money)` binds to `m: Money`, but `create bad(m: B.Money)` does not, because `B.Money`
+is another context's type with the same name; the field is then unset (`KOI0806`). A type that `A`
+and `B` share in a shared kernel is one type, so there `B.Money` does bind. In the `Open` example, `customer` and `lines` are passed straight through
 (`customer: customer`, `lines: lines`) without a single line of initialization.
 
 ```koine

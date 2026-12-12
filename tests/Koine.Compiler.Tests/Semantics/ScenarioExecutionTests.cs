@@ -393,12 +393,13 @@ public class ScenarioExecutionTests
     }
 
     // ------------------------------------------------------------------------
-    // Statement ORDER: the emitter hoists every `requires` before any write, so
-    // a guard that failed cannot have been preceded by a transition.
+    // Statement ORDER: every `requires` runs before any write, so a guard that
+    // failed cannot have been preceded by a transition. Since P30 (D15) a
+    // `requires` is also written before the assignments (KOI0511), so source
+    // order is run order.
     // ------------------------------------------------------------------------
 
-    /// <summary>The grammar permits `commandStmt*` in any order, so a `requires` may be written AFTER a
-    /// transition — while the emitter always checks it first.</summary>
+    /// <summary>A `requires` written, as it must be since P30, before the transition it guards.</summary>
     private const string LateRequiresModel = """
         context Checkout {
           enum BasketStatus { Open, CheckedOut }
@@ -410,17 +411,18 @@ public class ScenarioExecutionTests
             invariant itemCount >= 0   "a basket cannot hold a negative number of items"
 
             command checkout {
-              status -> CheckedOut
               requires itemCount > 0   "a basket needs at least one item"
+              status -> CheckedOut
             }
           }
         }
         """;
 
     [Fact]
-    public void A_requires_written_after_a_transition_is_still_checked_first()
+    public void A_failing_requires_is_checked_before_the_transition()
     {
         SemanticModel sema = Build(LateRequiresModel);
+        new KoineCompiler().Compile(LateRequiresModel, new CSharpEmitter()).Success.ShouldBeTrue();
         var scenario = new Scenario(
             "Basket",
             "checkout",

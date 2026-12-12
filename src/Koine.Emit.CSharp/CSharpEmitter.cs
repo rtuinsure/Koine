@@ -2153,7 +2153,7 @@ public sealed partial class CSharpEmitter : IEmitter
                 var rhs = translator.TranslateTopLevel(value, CSharpExpressionTranslator.NameMode.Property, expectedEnum);
                 args.Add($"{paramName}: {rhs}");
             }
-            else if (factory.Parameters.Any(p => MemberAnalysis.AutoBinds(p, m)))
+            else if (factory.Parameters.Any(p => MemberAnalysis.AutoBinds(p, m, index, translator.Context)))
             {
                 args.Add($"{paramName}: {paramName}");
             }

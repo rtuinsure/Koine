@@ -29,7 +29,7 @@ internal static class CqrsValidator
     public static void ValidateReadModel(
         ReadModelDecl rm, ModelIndex index, TypeResolver resolver, IReadOnlySet<string> enumMembers, List<Diagnostic> diagnostics)
     {
-        var sourceMembers = ReadModelSourceMembers(resolver.Context, rm.SourceType, index);
+        var sourceMembers = ReadModelSourceMembers(resolver.Context, rm.SourceType, index, out string? sourceContext);
         if (sourceMembers is null)
         {
             diagnostics.Add(Diagnostic.Error(DiagnosticCodes.ReadModelUnknownSource,
@@ -48,7 +48,9 @@ internal static class CqrsValidator
 
         // Materialized lazily: only the unknown-field suggestion path (uncommon) needs it.
         string[]? sourceMemberNames = null;
-        var scope = TypeScope.FromMembers(sourceMembers, index);
+        // The source's members are typed as the read model's context reads them (P30, D13): an imported
+        // source's `m: Money` is its own context's Money, not a same-named Money of the reading context.
+        var scope = TypeScope.FromMembersSeenFrom(sourceMembers, sourceContext, resolver.Context, index);
         var checker = new ExpressionChecker(index, resolver, enumMembers, diagnostics);
         // The record property a field emits to (R12.3): a positional record property is
         // PascalCased, so two fields differing only by their first-letter case collide.
@@ -93,10 +95,11 @@ internal static class CqrsValidator
                 // the declared type genuinely declares that member.
                 var inferred = resolver.Infer(field.Projection, scope, field.Type);
                 if (inferred is not null && index.IsKnownType(resolver.Context, field.Type!.Name)
-                    && !MemberAnalysis.IsAssignable(inferred, field.Type!))
+                    && !MemberAnalysis.IsAssignable(inferred, field.Type!, index, resolver.Context))
                 {
+                    var (declared, projected) = checker.Names(field.Type!, inferred, full: false, optional: false);
                     diagnostics.Add(Diagnostic.Error(DiagnosticCodes.ReadModelFieldTypeMismatch,
-                        $"read model '{rm.Name}' field '{field.Name}' is declared '{field.Type!.Name}' but projects a '{inferred.Name}'",
+                        $"read model '{rm.Name}' field '{field.Name}' is declared '{declared}' but projects a '{projected}'",
                         field.Span));
                 }
             }
@@ -562,7 +565,7 @@ internal static class CqrsValidator
     /// The members a read model can project from its source (entities add the synthetic
     /// <c>id</c>); <c>null</c> when the source is not a value/entity type.
     /// </summary>
-    private static IReadOnlyList<Member>? ReadModelSourceMembers(string? context, string sourceType, ModelIndex index)
+    private static IReadOnlyList<Member>? ReadModelSourceMembers(string? context, string sourceType, ModelIndex index, out string? sourceContext)
     {
         // Resolve the source in the read model's own context first (R13.2), so a name
         // shared across contexts binds to the right declaration.
@@ -576,6 +579,7 @@ internal static class CqrsValidator
             decl = global;
         }
 
+        sourceContext = decl is not null && index.DeclaringContextOf(decl) is { Length: > 0 } owner ? owner : null;
         return decl switch
         {
             ValueObjectDecl v => v.Members,

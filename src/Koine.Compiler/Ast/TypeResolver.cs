@@ -38,6 +38,16 @@ public sealed class TypeScope
         return new TypeScope(names);
     }
 
+    /// <summary>
+    /// A scope over <paramref name="members"/>, declared in context <paramref name="declaredIn"/>, as context
+    /// <paramref name="seenFrom"/> reads them (P30, D13): each member's type is put through
+    /// <see cref="ModelIndex.SeenFrom"/>, so a <c>Money</c> member of context <c>A</c>'s type is <c>A.Money</c>
+    /// in context <c>B</c> when <c>B</c> declares its own <c>Money</c>. The same as <see cref="FromMembers"/>
+    /// when the two contexts are one.
+    /// </summary>
+    internal static TypeScope FromMembersSeenFrom(IEnumerable<Member> members, string? declaredIn, string? seenFrom, ModelIndex index) =>
+        FromRefPairs(members.Select(m => new KeyValuePair<string, TypeRef>(m.Name, index.SeenFrom(m.Type, declaredIn, seenFrom))), index);
+
     /// <summary>A scope over operation/command parameters, resolved against <paramref name="index"/>.</summary>
     public static TypeScope FromParams(IEnumerable<Param> parameters, ModelIndex index)
     {
@@ -438,11 +448,15 @@ public sealed class TypeResolver
             // after a built-in member-op (count/length/…) is resolved here first, so it
             // shadows the op shortcuts below and the inferred type stays the declared one
             // rather than being masked as Int/Bool/String (#605).
+            // The member's type is written in the context that declares the receiver's type, so it is
+            // read as that context reads it (P30, D13): `w.m` with `w: A.Wallet` and `Wallet { m: Money }`
+            // is A's Money, not the Money of the context reading it.
             KoineType target = Visit(n.Target);
             if (!target.IsError && target.Name is not null
                 && Index.TryGetMemberType(target.Qualifier ?? _owner.Context, target.Name, op, out TypeRef mt))
             {
-                return KoineType.From(mt, Index);
+                var declaredIn = Index.DeclaringContextOf(_owner.Context, new TypeRef(target.Name, Qualifier: target.Qualifier));
+                return KoineType.From(Index.SeenFrom(mt, declaredIn, _owner.Context), Index);
             }
 
             // A natural key's `value` is the key itself: a String or an Int (P27, D8). A Guid or a sequence

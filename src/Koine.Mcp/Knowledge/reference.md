@@ -80,7 +80,11 @@ value Email {
 ```
 
 - `name: Type` — a property + constructor parameter.
-- `name: Type = const` — a default value for the parameter.
+- `name: Type = const` — a default value for the parameter. A scalar default (`Int`, `Decimal`, `String`,
+  `Bool`, …) must be a constant: a literal, arithmetic, a comparison, `!`/`&&`/`||` or `if` over
+  constants, or `abs`/`round`/`min`/`max`/`clamp` on numbers. `let`, `5 when c`, `??`, `"abc".length`,
+  `.upper`, `matches` and `Draft == Active` are refused (`KOI0302`); write the value itself. An enum or
+  value-object default is not restricted.
 - `name: Type = expr` — a **derived** get-only property computed from sibling fields (NOT a ctor param).
 - `invariant …` — a constructor guard (see the `invariants` topic).
 
@@ -205,7 +209,10 @@ service operations.
 - `version n` and `@since(n)` must fit 32 bits; `@since` takes one whole number and `@deprecated` one
   string (`KOI1502`).
 - For the C# target an integer literal must fit 32 bits (`KOI1706`). A Decimal value can be written
-  `3000000000.0`; an Int this large cannot be generated for C#.
+  `3000000000.0`; an Int this large cannot be generated for C#. So must each step of an expression made
+  only of integer literals, which C# computes with `int` rules (`65536 * 65536`, `2147483647 + 1` and
+  `7 / 2 * 1000000000` are `KOI1706`; `q + 2147483647 + 1` is not one constant), and a Decimal constant
+  must fit C#'s `decimal`.
 - Strings: `.length`, `.trim`, `.lower`, `.upper`, `.isBlank`, `.startsWith(...)`, `.endsWith(...)`, `.contains(...)`.
 - Collections: `.count`, `.isEmpty`, `.isNotEmpty`, `.sum(x => expr)`, `.min`/`.max`,
   `.all(x => expr)`, `.any(x => expr)`, `.none(x => expr)`, `.contains(...)`, `.distinctBy(x => expr)`.
@@ -263,6 +270,9 @@ command submit {
 - `requires <expr> "msg"` — a precondition.
 - `field -> value` — assign a new value (a state field's target must be a legal `states` transition).
 - `emit Event(arg: expr, …)` — record a domain event.
+- **Statements are written in the order they run:** every `requires` first, then the assignments, then
+  every `emit`, `publish` and `result`. A statement after one of a later kind is refused (`KOI0511`),
+  e.g. `emit OrderPlaced(…)` before `status -> Placed`. The same order holds in a factory.
 - **Avoid naming a parameter the same as the field it assigns.** In `field -> param`, a parameter
   that shadows the field makes the right-hand side ambiguous; name it distinctly (e.g. a parameter
   `newToppings` assigning the field `toppings`).
@@ -310,7 +320,8 @@ create open(customer: CustomerId, lines: List<OrderLine>) {
 ```
 
 - **Fields are initialized by parameter-name match:** each parameter whose name equals a field
-  (`customer`, `lines`) sets that field. A required field with no matching parameter and no default /
+  (`customer`, `lines`) and whose type is the same declaration sets that field (another context's
+  same-named type, `B.Money` for `m: Money`, does not, unless a shared kernel holds `Money`). A required field with no matching parameter and no default /
   `?` is left uninitialized and raises `KOI0806` — give it a same-named parameter, a default, or make
   it optional. An unset `List`, `Set` or `Map` starts empty.
 
@@ -424,6 +435,14 @@ context Shipping {
 
 Bring types from another context into scope (directory/multi-file mode). An unqualified, unimported
 cross-context reference is an error.
+
+Two same-named types in different contexts are different types: in a context with its own `Money`,
+`A.Money` is refused wherever `Money` is expected (each position's own error, e.g. `KOI0229`,
+`KOI0502`, `KOI0210`), and messages qualify both (`'B.Money'`, `'A.Money'`). A member read through
+another context's type has that context's type: with `w: A.Wallet`, `w.m` is `A.Money`. The
+exception is a shared kernel: with `A <-> B: shared-kernel { Money }`, `Money` is one type (emitted
+once into the kernel) even when both contexts declare it; a type the kernel does not list, or a third
+context's `Money`, is still another type.
 
 ```koine
 import Customers.PostalAddress      // a specific type

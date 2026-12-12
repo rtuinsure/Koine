@@ -291,7 +291,8 @@ internal static class TargetCapabilityCheck
             // A `states` rule's guard is written only into a transition of that field to one of the
             // rule's targets, named as a bare state; with no such transition it is never written. The
             // model is walked only when the checker noted something a guard could hold.
-            var noted = index.WideIntegerLiterals.Count > 0 || index.UntypedIdentityValues.Count > 0 || refusesNarrowed;
+            var noted = index.WideIntegerLiterals.Count > 0 || index.WideConstants.Count > 0
+                || index.UntypedIdentityValues.Count > 0 || refusesNarrowed;
             foreach (var entity in noted
                 ? model.Contexts.SelectMany(ctx => NodeWalker.Descendants(ctx)).OfType<EntityDecl>()
                 : [])
@@ -375,25 +376,54 @@ internal static class TargetCapabilityCheck
                 });
             }
 
+            // P30 (D7): a constant computed from literals that each fit, as the target computes it at
+            // compile time. Its literals are all in the same place, so the first one says whether it is
+            // written.
+            var constants = refusesWide
+                ? index.WideConstants.Where(c => Written(NodeWalker.Descendants(c.Constant).OfType<LiteralExpr>().First()))
+                : [];
             var wide = (refusesWide
                     ? index.WideIntegerLiterals.Where(Written).Concat(model.Contexts.SelectMany(ctx => WideEnumArguments(ctx.Types)))
                     : [])
                 .Distinct(ReferenceEqualityComparer.Instance)
                 .Cast<LiteralExpr>()
-                .OrderBy(l => l.Span.File, StringComparer.Ordinal).ThenBy(l => l.Span.Offset);
-            foreach (var literal in wide)
+                .Select(l => (Expr: (Expr)l, IsDecimal: false))
+                .Concat(constants.Select(c => (Expr: c.Constant, c.IsDecimal)))
+                .OrderBy(l => l.Expr.Span.File, StringComparer.Ordinal).ThenBy(l => l.Expr.Span.Offset);
+            foreach (var (value, isDecimal) in wide)
             {
-                diagnostics.Add(Diagnostic.Error(
-                    DiagnosticCodes.IntegerLiteralUnsupportedByTarget,
-                    $"The '{target}' target writes Int as a 32-bit integer, so the integer literal '{literal.Text}' does not fit (-2147483648 to 2147483647). A Decimal value can be written '{literal.Text}.0'; an Int value this large cannot be generated for '{target}'.",
-                    literal.Span) with
+                var properties = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
-                    Properties = new Dictionary<string, string>(StringComparer.Ordinal)
-                    {
-                        ["construct"] = nameof(EmitConstruct.WideIntegerLiteral),
-                        ["target"] = target,
-                        ["literal"] = literal.Text,
-                    },
+                    ["construct"] = nameof(EmitConstruct.WideIntegerLiteral),
+                    ["target"] = target,
+                };
+                string message;
+                if (value is LiteralExpr { Kind: LiteralKind.Int } literal)
+                {
+                    properties["literal"] = literal.Text;
+                    message = $"The '{target}' target writes Int as a 32-bit integer, so the integer literal '{literal.Text}' does not fit (-2147483648 to 2147483647). A Decimal value can be written '{literal.Text}.0'; an Int value this large cannot be generated for '{target}'.";
+                }
+                else if (value is LiteralExpr { Kind: LiteralKind.Decimal }
+                    or UnaryExpr { Op: UnaryOp.Negate, Operand: LiteralExpr { Kind: LiteralKind.Decimal } })
+                {
+                    // One literal, negated or not, is worded as P26 words a wide integer literal: nothing is
+                    // computed.
+                    var text = ExprDescriber.Describe(value);
+                    properties["literal"] = text;
+                    message = $"The '{target}' target writes Decimal as a 96-bit decimal, so the decimal literal '{text}' does not fit (about -7.9e28 to 7.9e28); a Decimal value this large cannot be generated for '{target}'.";
+                }
+                else
+                {
+                    var text = ExprDescriber.Describe(value);
+                    properties["constant"] = text;
+                    message = isDecimal
+                        ? $"The '{target}' target computes the Decimal constant '{text}' when it compiles, and this constant does not fit its 96-bit decimal (about -7.9e28 to 7.9e28) at some step; a Decimal value this large cannot be generated for '{target}'."
+                        : $"The '{target}' target computes the Int constant '{text}' when it compiles, and this constant does not fit its 32-bit int (-2147483648 to 2147483647) at some step; an Int value this large cannot be generated for '{target}'.";
+                }
+
+                diagnostics.Add(Diagnostic.Error(DiagnosticCodes.IntegerLiteralUnsupportedByTarget, message, value.Span) with
+                {
+                    Properties = properties,
                 });
             }
         }

@@ -210,7 +210,7 @@ entity Product identified by ProductCode as natural(String) {
 
 ### 4.3.2 Default fields
 
-A constant after `=` becomes a constructor parameter with a default value:
+A value after `=` that reads no other member becomes a constructor parameter with a default value:
 
 ```koine
 entity Order identified by OrderId {
@@ -218,8 +218,19 @@ entity Order identified by OrderId {
 }
 ```
 
-The right-hand side is a literal or a bare enum member. (An enum default is emitted as a nullable
-parameter coalesced to the smart-enum instance, since a smart-enum value isn't a compile-time constant.)
+The right-hand side is most often a literal or a bare enum member; what else it may be depends on the
+field's type, as below. (An enum default is emitted as a nullable parameter coalesced to the smart-enum
+instance, since a smart-enum value isn't a compile-time constant.)
+
+A default of a scalar type (`Int`, `Decimal`, `String`, `Bool` and the other built-in types, optional
+or not) is written as the parameter's default value, so it must be a constant: a literal, a negated or
+percent literal, arithmetic, a comparison, `!`, `&&`, `||` or `if … then … else …` over numeric, `Bool`
+and `String` constants, or `abs`, `round`, `min`, `max` and `clamp` on numeric constants
+(`fee: Decimal = 2.567.round(2)`). Anything else is refused on every target (`KOI0302`): a `let`, a
+value guard (`5 when true`), `??`, a string member (`"abc".length`, `.upper`, `matches`) and a
+comparison of enum members (`Draft == Active`); write the value itself. `now` and operation calls keep
+their own errors. A default of an enum or a value-object type is filled in by the constructor body, so
+it is not restricted (`s: Status = let x = Active in x`).
 
 ### 4.3.3 Derived fields
 
@@ -248,7 +259,10 @@ is derived (it reads `lines`).
 :::
 
 The value of a default or a derived field must have a type the field accepts: the same type, or an
-`Int` for a `Decimal` field. `count: Int = name` or `flag: Bool = 3` is an error (`KOI0229`); an
+`Int` for a `Decimal` field. Two types are the same only when they are the same declaration: another
+context's type with the same name (`A.Money` in a context that declares its own `Money`) is another
+type, and a message that names both qualifies them (`'B.Money'`, `'A.Money'`). A type that two
+contexts share in a shared kernel is one type even when both declare it. `count: Int = name` or `flag: Bool = 3` is an error (`KOI0229`); an
 optional value for a non-optional field is `KOI0401`, and a `Decimal` for an `Int` field `KOI0217`. A
 bare enum member that several enums declare (`Active` in both `Status` and `Phase`) is read as the
 field's own enum, wherever it sits in the value: `lifecycle: Status = if urgent then Active else Draft`.

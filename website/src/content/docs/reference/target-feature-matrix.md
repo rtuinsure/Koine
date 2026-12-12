@@ -67,7 +67,7 @@ Counts are over the 52 rows below. In short: **C#** is complete but for T26 and 
 | [T23](#ev-t23) | Conditional assignment (`field -> value when condition`) | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | [T24](#ev-t24) | Numeric operations on a single value (`abs`, `min`, `max`, `clamp`, `round`) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [T25](#ev-t25) | A call of a service operation from an expression (`Rates.commission(gross, rate)`) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [T26](#ev-t26) | An integer literal outside 32 bits (`3000000000`) | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [T26](#ev-t26) | An integer literal outside 32 bits (`3000000000`), or a constant computed from literals that does not fit (`65536 * 65536`) | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [T27](#ev-t27) | The value of a Guid or sequence key (`id.value`) | ❌ | ✅ | ✅ | ✅ | 🟡 | 🟡 | 🟡 |
 | [T28](#ev-t28) | An optional read the older rules refused, once checked (`amt.isPresent && amt > 5`, `if amt.isPresent then amt * 2 else 0`) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
@@ -419,10 +419,10 @@ An expression may call an operation of a domain service of its own context, when
 
 **T26 · An integer literal outside 32 bits (`3000000000`)**
 
-Koine's `Int` is written as a 32-bit `int` in C# and as a 64-bit integer in Java, Kotlin and Rust (an arbitrary-size `int` in Python, a 64-bit `int` in PHP, a `number` in TypeScript). C# has no correct spelling for an `Int` literal outside -2147483648 to 2147483647: as written it is a `uint` or `long`, a cast does not compile, and `unchecked` changes its value. Like T24 it is part of an expression, so a ❌ here is not the `KOI1701` notice: the build fails with `KOI1706`, which configuration and `koine:disable` cannot lower. A `Decimal` value can be written `3000000000.0`; an `Int` this large cannot be generated for C#. A literal C# does not write into code is not refused: a policy's reaction (only sketched in a doc comment), a use-case binding the build leaves out, and a body that `--reference-only` stubs.
+Koine's `Int` is written as a 32-bit `int` in C# and as a 64-bit integer in Java, Kotlin and Rust (an arbitrary-size `int` in Python, a 64-bit `int` in PHP, a `number` in TypeScript). C# has no correct spelling for an `Int` literal outside -2147483648 to 2147483647: as written it is a `uint` or `long`, a cast does not compile, and `unchecked` changes its value. Like T24 it is part of an expression, so a ❌ here is not the `KOI1701` notice: the build fails with `KOI1706`, which configuration and `koine:disable` cannot lower. A `Decimal` value can be written `3000000000.0`; an `Int` this large cannot be generated for C#. A literal C# does not write into code is not refused: a policy's reaction (only sketched in a doc comment), a use-case binding the build leaves out, and a body that `--reference-only` stubs. The same holds for a constant computed from literals (P30, defect D7): C# folds `65536 * 65536` with 32-bit `int` rules and refuses it, so the C# target refuses an expression made only of integer literals that does not fit 32 bits at some step, and a `Decimal` constant over C#'s `decimal` range.
 
-- **C#** ❌: refused with `KOI1706` (P26, defect D5); `IdentityAndLiteralDefectTests.The_csharp_target_refuses_an_integer_literal_outside_32_bits`, which covers member defaults, conditions, invariants, command bodies, value objects, service operations and enum associated data.
-- **TypeScript**, **Python**, **PHP**, **Rust**, **Java**, **Kotlin** ✅: the literal is kept; `IdentityAndLiteralDefectTests.Targets_with_a_64_bit_Int_keep_the_literal`, and for Java `JavaConformanceTests.Harness_accepts_ordinary_model_javac_17_regressions` compiles it (`5000000000L`). A literal outside 64 bits is not checked on any of these targets.
+- **C#** ❌: refused with `KOI1706` (P26, defect D5); `IdentityAndLiteralDefectTests.The_csharp_target_refuses_an_integer_literal_outside_32_bits`, which covers member defaults, conditions, invariants, command bodies, value objects, service operations and enum associated data; for a constant expression, `ConstantRangeTests.An_Int_constant_that_overflows_at_any_step_is_refused_where_csharp_writes_it`.
+- **TypeScript**, **Python**, **PHP**, **Rust**, **Java**, **Kotlin** ✅: the literal is kept; `IdentityAndLiteralDefectTests.Targets_with_a_64_bit_Int_keep_the_literal` and `ConstantRangeTests.Other_targets_keep_the_constant`, and for Java `JavaConformanceTests.Harness_accepts_ordinary_model_javac_17_regressions` compiles it (`5000000000L`). A literal outside 64 bits is not checked on any of these targets.
 
 <a id="ev-t27"></a>
 

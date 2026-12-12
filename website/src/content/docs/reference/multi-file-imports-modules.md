@@ -231,6 +231,27 @@ wildcard import ([§16.2.2](#1622-wildcard-import)), and fully-qualified referen
 | Same type name in two contexts, referenced from a **third** (via qualifier/import/map-permit) | Allowed; flat-module targets qualify to a deterministic canonical owner — a warning (`AmbiguousMultiOwnerReference`, KOI1419) fires **only** when the owner is a genuine ordinal-least tie-break — see [§16.3.4](#1634-multi-owner-types-in-flat-module-targets) |
 
 To fix an `AmbiguousReference`, switch to a named import or a fully-qualified reference.
+
+**Same-named types are different types.** Two type references are the same type only when they
+resolve to the same declaration. In a context `B` that declares its own `Money`, `A.Money` is another
+type: a value of one is refused wherever the other is expected, with that position's error (a member
+default `KOI0229`, an assignment `KOI0502`, a factory initialization `KOI0804`, an `emit` field
+`KOI0602`, a `result` `KOI0508`, an operation body `KOI1020` or argument `KOI0226`, a use-case argument
+`KOI1219`, a policy argument `KOI1034`, a read-model field `KOI1204`, a comparison `KOI0210`, the
+branches of an `if` `KOI0209`, a `contains` argument `KOI0208`), and the same holds inside `List<…>`,
+for optional types, for enums and for identities. A message that names two such types names their
+contexts (`'B.Money'`, `'A.Money'`). Inside `A`, `Money` and `A.Money` are the same type, and so are
+an imported `Money` and `Money` in a context that does not declare its own. A member is read in the
+context that declares its owner: with `w: A.Wallet` and `Wallet { m: Money }`, `w.m` is `A.Money`, so
+`keep: A.Money = w.m` and `w.m.amount` are accepted and `wrong: Money = w.m` is refused. A factory
+parameter binds to a field of the same name only when their types are the same declaration
+(see [§12.4.1](/Koine/reference/factories/#1241-same-named-parameter-auto-bind)).
+
+The one exception is a **shared kernel**. With `A <-> B: shared-kernel { Money }`, `Money` is one
+type: it is emitted once, into the kernel's namespace, even when both `A` and `B` declare it, so
+`A.Money` and `B`'s own `Money` are accepted for each other and a factory parameter of either binds.
+A type the kernel does not list is still two types, and so is a third context's own `Money`.
+
 Note that emitted C# adds `using <TargetContext>;` **only** for contexts actually
 referenced — imports you never use cost nothing in the output.
 

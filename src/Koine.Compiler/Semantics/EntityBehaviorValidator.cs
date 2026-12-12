@@ -127,6 +127,8 @@ internal static class EntityBehaviorValidator
                 }
             }
 
+            CheckStatementOrder(cmd.Body, "command", diagnostics);
+
             var narrowed = new Dictionary<string, KoineType>(StringComparer.Ordinal);
 
             // P29: a `requires` proves names present for the statements it covers, judged in the order the
@@ -442,6 +444,8 @@ internal static class EntityBehaviorValidator
                 }
             }
 
+            CheckStatementOrder(factory.Body, "factory", diagnostics);
+
             var initialized = new HashSet<string>(StringComparer.Ordinal);
 
             // P29: a factory's `requires` run first, in source order, and prove names present for the later
@@ -515,7 +519,7 @@ internal static class EntityBehaviorValidator
                 if (!MemberAnalysis.IsDerived(m, memberNames)
                     && m.Initializer is null && !m.Type.IsOptional
                     && !initialized.Contains(m.Name)
-                    && !AnyParamAutoBinds(factory.Parameters, m))
+                    && !AnyParamAutoBinds(factory.Parameters, m, index, resolver.Context))
                 {
                     diagnostics.Add(Diagnostic.Warning(DiagnosticCodes.UninitializedFactoryField,
                         $"factory '{factory.Name}' leaves required field '{m.Name}' uninitialized and it has no default",
@@ -525,12 +529,67 @@ internal static class EntityBehaviorValidator
         }
     }
 
-    /// <summary>True when any parameter auto-binds to <paramref name="m"/> (a per-loop closure-free <c>Any</c>).</summary>
-    private static bool AnyParamAutoBinds(IReadOnlyList<Param> parameters, Member m)
+    /// <summary>
+    /// D15 (P30): a command's or factory's statements are written in the order the generated code runs
+    /// them. Every target runs each <c>requires</c> first, then the assignments, then every <c>emit</c>,
+    /// <c>publish</c> and <c>result</c>; the scenario interpreter runs the body in source order. A
+    /// statement written after one of a later kind would run at a different time in the two, so it is
+    /// refused (<c>KOI0511</c>), naming the earliest statement it must precede. Every such statement is
+    /// reported.
+    /// </summary>
+    private static void CheckStatementOrder(IReadOnlyList<CommandStmt> body, string owner, List<Diagnostic> diagnostics)
+    {
+        CommandStmt? latest = null;
+        foreach (CommandStmt stmt in body)
+        {
+            if (RunOrder(stmt) is not { } order)
+            {
+                continue;
+            }
+
+            if (latest is not null && RunOrder(latest) > order)
+            {
+                CommandStmt first = body.First(s => RunOrder(s) > order);
+                diagnostics.Add(Diagnostic.Error(DiagnosticCodes.StatementOutOfOrder,
+                    $"{DescribeStatement(stmt)} must come before {DescribeStatement(first)} on line {first.Span.Line}: a {owner} runs every 'requires' first, then its assignments, then its 'emit', 'publish' and 'result'; move it above {DescribeStatement(first)}",
+                    stmt.Span));
+            }
+            else
+            {
+                latest = stmt;
+            }
+        }
+    }
+
+    /// <summary>When a statement runs: 0 for a <c>requires</c>, 1 for an assignment, 2 for an emit, publish or result.</summary>
+    private static int? RunOrder(CommandStmt stmt) => stmt switch
+    {
+        RequiresClause => 0,
+        Transition or Initialization => 1,
+        EmitClause or PublishClause or ResultClause => 2,
+        _ => null,
+    };
+
+    private static string DescribeStatement(CommandStmt stmt) => stmt switch
+    {
+        RequiresClause => "this 'requires'",
+        Transition tr => $"the assignment to '{tr.Field}'",
+        Initialization init => $"the initialization of '{init.Field}'",
+        EmitClause emit => $"'emit {emit.EventName}'",
+        PublishClause published => $"'publish {published.EventName}'",
+        ResultClause => "the 'result'",
+        _ => "this statement",
+    };
+
+    /// <summary>
+    /// True when any parameter auto-binds to <paramref name="m"/> (a per-loop closure-free <c>Any</c>): a
+    /// parameter of another context's same-named type does not (P30, D13).
+    /// </summary>
+    private static bool AnyParamAutoBinds(IReadOnlyList<Param> parameters, Member m, ModelIndex index, string? context)
     {
         foreach (Param p in parameters)
         {
-            if (MemberAnalysis.AutoBinds(p, m))
+            if (MemberAnalysis.AutoBinds(p, m, index, context))
             {
                 return true;
             }

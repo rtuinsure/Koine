@@ -956,7 +956,7 @@ public sealed partial class RustEmitter
                 TypeRef? valueType = translator.InferRenderedType(value);
                 args.Add(ReconcileFactoryCtorArg(valueType, m.Type, owned));
             }
-            else if (factory.Parameters.FirstOrDefault(p => MemberAnalysis.AutoBinds(p, m)) is { } boundParam)
+            else if (factory.Parameters.FirstOrDefault(p => MemberAnalysis.AutoBinds(p, m, index, translator.Context)) is { } boundParam)
             {
                 // AutoBinds never permits an optional param to bind to a non-optional member, so this
                 // only ever needs a wrap in one direction — an optional-declared member bound to a
@@ -993,7 +993,7 @@ public sealed partial class RustEmitter
                 // (non-optional-declared) defaulted member.
                 args.Add(ReconcileFactoryCtorArg(valueType, m.Type with { IsOptional = true }, owned));
             }
-            else if (factory.Parameters.FirstOrDefault(p => MemberAnalysis.AutoBinds(p, m)) is { } boundParam)
+            else if (factory.Parameters.FirstOrDefault(p => MemberAnalysis.AutoBinds(p, m, index, translator.Context)) is { } boundParam)
             {
                 // Same guard for an auto-bound same-named parameter: AutoBinds permits a `T?`-typed
                 // parameter to bind to an optional-declared member, so the parameter itself may already

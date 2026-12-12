@@ -67,6 +67,35 @@ public static class MemberAnalysis
     }
 
     /// <summary>
+    /// <see cref="TypeShapeEquals(TypeRef, TypeRef)"/>, where two same-named types are also the same
+    /// declaration as <paramref name="context"/> sees them (P30, D13): <c>A.Money</c> is not context
+    /// <c>B</c>'s own <c>Money</c>. Generic arguments are compared the same way.
+    /// </summary>
+    public static bool TypeShapeEquals(TypeRef a, TypeRef b, ModelIndex index, string? context) =>
+        TypeShapeEquals(a, b) && SameDeclarations(a, b, index, context);
+
+    private static bool SameDeclarations(TypeRef a, TypeRef b, ModelIndex index, string? context) =>
+        index.SameDeclaration(context, a, b)
+        && (a.Element is null || b.Element is null || SameDeclarations(a.Element, b.Element, index, context))
+        && (a.Value is null || b.Value is null || SameDeclarations(a.Value, b.Value, index, context));
+
+    /// <summary>
+    /// <see cref="AutoBinds(Param, Member)"/>, where the parameter's type is also the member's own
+    /// declaration as the entity's <paramref name="context"/> sees it (P30, D13):
+    /// <c>create bad(m: B.Money)</c> does not bind to context <c>A</c>'s <c>m: Money</c>.
+    /// </summary>
+    public static bool AutoBinds(Param param, Member member, ModelIndex index, string? context) =>
+        AutoBinds(param, member) && SameDeclarations(param.Type, member.Type, index, context);
+
+    /// <summary>
+    /// <see cref="IsAssignable(TypeRef, TypeRef)"/>, where two same-named types are also the same
+    /// declaration as <paramref name="context"/> sees them (P30, D13).
+    /// </summary>
+    public static bool IsAssignable(TypeRef value, TypeRef target, ModelIndex index, string? context) =>
+        (TypeShapeEquals(value, target, index, context) && ArgumentOptionalityEquals(value, target))
+        || (value.Name == "Int" && target.Name == "Decimal");
+
+    /// <summary>
     /// True when a factory parameter <paramref name="param"/> implicitly initializes
     /// a same-named constructor member <paramref name="member"/>: identical names and
     /// type shapes, and the parameter is not optional where the member is required.

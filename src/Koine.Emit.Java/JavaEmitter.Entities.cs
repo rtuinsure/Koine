@@ -832,7 +832,7 @@ public sealed partial class JavaEmitter
                 var translated = translator.Translate(value, JavaExpressionTranslator.NameMode.Property, expectedEnum);
                 args.Add(ReconcileAgainstDeclared(InferReconcilableValueType(translator, value), m.Type, translated));
             }
-            else if (factory.Parameters.FirstOrDefault(p => MemberAnalysis.AutoBinds(p, m)) is { } boundParam)
+            else if (factory.Parameters.FirstOrDefault(p => MemberAnalysis.AutoBinds(p, m, emit.Index, translator.Context)) is { } boundParam)
             {
                 var field = JavaNaming.Member(m.Name); // auto-bound same-named parameter
 

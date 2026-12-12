@@ -1,4 +1,5 @@
 using Koine.Compiler.Ast;
+using Koine.Compiler.Diagnostics;
 using Koine.Compiler.Services;
 
 namespace Koine.Compiler.Tests;
@@ -383,6 +384,8 @@ public class JavaExpressionTranslatorTests
     /// (<c>NameMode.Parameter</c>, so it reads the constructor's own "id"/required-member parameters
     /// bare) — a <c>let</c> binding that collides with one of those parameters must alpha-rename, the
     /// same collision source as the value-object compact constructor, missed by the initial fix.
+    /// Since P30 (D14) a scalar stored default must be a constant, so the <c>let</c> is the default of an
+    /// enum member, which is not restricted; the <c>Int</c> form is refused on Java too.
     /// </summary>
     [Fact]
     public void LetCollidingWithAnEntityConstructorParameter_AlphaRenamesTheLetBinding()
@@ -390,9 +393,10 @@ public class JavaExpressionTranslatorTests
         const string src =
             """
             context Shop {
+              enum Tier { Low, High }
               entity Order identified by OrderId {
                 total: Int
-                fee: Int = let total = 5 in total + 1
+                tier: Tier = let total = 5 in if total > 3 then High else Low
               }
             }
             """;
@@ -402,7 +406,13 @@ public class JavaExpressionTranslatorTests
 
         var order = result.Files.Single(f => f.RelativePath.EndsWith("Order.java")).Contents;
 
-        order.ShouldContain("var total$1 = 5L; return total$1 + 1L;");
+        order.ShouldContain("var total$1 = 5L;");
+        order.ShouldContain("total$1 > 3L");
+
+        var refused = new KoineCompiler().Compile(
+            src.Replace("tier: Tier = let total = 5 in if total > 3 then High else Low", "fee: Int = let total = 5 in total + 1"),
+            new JavaEmitter());
+        refused.Diagnostics.ShouldContain(d => d.Code == DiagnosticCodes.StoredDefaultNotConstant);
 
         var r = TestSupport.CompileJava(result.Files);
         TestSupport.RequireOrSkip(r.ToolchainAvailable, NoToolchainNotice);

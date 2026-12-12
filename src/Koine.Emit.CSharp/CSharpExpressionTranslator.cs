@@ -435,9 +435,8 @@ internal sealed class CSharpExpressionTranslator
 
     public string Translate(Expr expr, NameMode mode, string? expectedEnum = null)
     {
-        _expectedEnum = expectedEnum;
-        var result = Render(expr, mode);
-        _expectedEnum = null;
+        var result = "";
+        WithExpectedEnum(expectedEnum, () => result = Render(expr, mode));
         return result;
     }
 
@@ -448,8 +447,13 @@ internal sealed class CSharpExpressionTranslator
     /// </summary>
     public string TranslateTopLevel(Expr expr, NameMode mode, string? expectedEnum = null)
     {
-        _expectedEnum = expectedEnum;
         var sb = new StringBuilder();
+        WithExpectedEnum(expectedEnum, () => WriteTopLevelExpected(expr, mode, sb));
+        return sb.ToString();
+    }
+
+    private void WriteTopLevelExpected(Expr expr, NameMode mode, StringBuilder sb)
+    {
         // `cond ? true : false` is just `cond`; `cond ? false : true` is `!(cond)`.
         if (expr is ConditionalExpr c && TryBoolLiterals(c, out var whenTrue))
         {
@@ -468,8 +472,6 @@ internal sealed class CSharpExpressionTranslator
         {
             WriteTopLevel(expr, mode, sb);
         }
-        _expectedEnum = null;
-        return sb.ToString();
     }
 
     /// <summary>
@@ -482,10 +484,8 @@ internal sealed class CSharpExpressionTranslator
     /// </summary>
     public string TranslateAsAndOperand(Expr expr, NameMode mode, string? expectedEnum = null)
     {
-        _expectedEnum = expectedEnum;
         var sb = new StringBuilder();
-        WriteBinaryChild(expr, mode, sb, enumHint: null, BinaryOp.And, rightOperand: false);
-        _expectedEnum = null;
+        WithExpectedEnum(expectedEnum, () => WriteBinaryChild(expr, mode, sb, enumHint: null, BinaryOp.And, rightOperand: false));
         return sb.ToString();
     }
 
@@ -499,10 +499,8 @@ internal sealed class CSharpExpressionTranslator
     /// </summary>
     public string TranslateNegated(Expr expr, NameMode mode, string? expectedEnum = null)
     {
-        _expectedEnum = expectedEnum;
         var sb = new StringBuilder();
-        WriteNegated(expr, mode, sb);
-        _expectedEnum = null;
+        WithExpectedEnum(expectedEnum, () => WriteNegated(expr, mode, sb));
         return sb.ToString();
     }
 
@@ -517,10 +515,16 @@ internal sealed class CSharpExpressionTranslator
 
             // a <cmp> b  ->  a <flipped cmp> b   (flip rather than wrap in !(...)).
             case BinaryExpr bin when Flip(bin.Op) is { } flipped:
-                WriteOperand(bin.Left, mode, sb, EnumTypeName(bin.Right));
-                sb.Append(' ').Append(flipped).Append(' ');
-                WriteOperand(bin.Right, mode, sb, EnumTypeName(bin.Left));
-                break;
+                {
+                    // Each operand is typed against the other, not the expected enum (D16, P30); the
+                    // expected enum stays when the other operand's enum is not known.
+                    var leftHint = EnumTypeName(bin.Right);
+                    var rightHint = EnumTypeName(bin.Left);
+                    WithExpectedEnum(leftHint ?? _expectedEnum, () => WriteOperand(bin.Left, mode, sb, leftHint));
+                    sb.Append(' ').Append(flipped).Append(' ');
+                    WithExpectedEnum(rightHint ?? _expectedEnum, () => WriteOperand(bin.Right, mode, sb, rightHint));
+                    break;
+                }
 
             // `cond ? true : false` => `!(cond)`; `cond ? false : true` => `cond`.
             case ConditionalExpr c when TryBoolLiterals(c, out var whenTrue):
@@ -644,6 +648,43 @@ internal sealed class CSharpExpressionTranslator
     /// </summary>
     private void WriteBinaryChild(Expr expr, NameMode mode, StringBuilder sb, string? enumHint, BinaryOp parentOp, bool rightOperand)
     {
+        // D16 (P30): a comparison operand is typed against the other operand, as the checker types it,
+        // not with the enum the whole value is expected to be: in `(let y = Active in y) == phase` the
+        // `let` is a Phase although the member it decides is a Status. The other operand is typed with the
+        // locals in scope (a parameter, a `let` or lambda name); when its enum is still not known, the
+        // expected enum stays.
+        if (IsComparison(parentOp))
+        {
+            WithExpectedEnum(enumHint ?? _expectedEnum, () => WriteBinaryChildCore(expr, mode, sb, enumHint, parentOp, rightOperand));
+            return;
+        }
+
+        WriteBinaryChildCore(expr, mode, sb, enumHint, parentOp, rightOperand);
+    }
+
+    private static bool IsComparison(BinaryOp op) =>
+        op is BinaryOp.Eq or BinaryOp.Neq or BinaryOp.Lt or BinaryOp.Le or BinaryOp.Gt or BinaryOp.Ge;
+
+    /// <summary>
+    /// Runs <paramref name="write"/> with <paramref name="expectedEnum"/> as the expected enum, restoring
+    /// the outer one afterwards, even when the write throws.
+    /// </summary>
+    private void WithExpectedEnum(string? expectedEnum, Action write)
+    {
+        var outer = _expectedEnum;
+        _expectedEnum = expectedEnum;
+        try
+        {
+            write();
+        }
+        finally
+        {
+            _expectedEnum = outer;
+        }
+    }
+
+    private void WriteBinaryChildCore(Expr expr, NameMode mode, StringBuilder sb, string? enumHint, BinaryOp parentOp, bool rightOperand)
+    {
         if (expr is BinaryExpr child && !NeedsParens(child.Op, parentOp, rightOperand))
         {
             // Render the child binary without its own wrapping parens (recurse top-level).
@@ -714,10 +755,13 @@ internal sealed class CSharpExpressionTranslator
         }
     }
 
-    /// <summary>The enum type name an expression resolves to, else <c>null</c>.</summary>
+    /// <summary>
+    /// The enum type name an expression resolves to, else <c>null</c>. Typed where it stands, with the
+    /// locals in scope (a command parameter, a <c>let</c> or lambda name), as the checker types it (P30, D16).
+    /// </summary>
     private string? EnumTypeName(Expr expr)
     {
-        TypeRef? type = InferType(expr);
+        TypeRef? type = OperandType(expr);
         // Context-aware (R13.2, #1870): the hint decides how the OTHER operand's bare enum member is
         // qualified, so a same-named value object in an unrelated context must not erase it.
         return type is not null && _index.Classify(Context, type.Name) == TypeKind.Enum ? type.Name : null;
@@ -1638,8 +1682,18 @@ internal sealed class CSharpExpressionTranslator
                 sb.Append(t).Append(".EndsWith(").Append(Render(call.Args[0], mode)).Append(')');
                 return;
             case "contains":
-                sb.Append(t).Append(".Contains(").Append(Render(call.Args[0], mode)).Append(')');
-                return;
+                {
+                    // The argument is typed against the collection's element, not the expected enum (D16, P30);
+                    // the collection is typed with the locals in scope, and when it is not known the expected
+                    // enum stays.
+                    string? element = TypeResolver.ElementOf(OperandType(call.Target)) is { } e
+                        ? _index.Classify(e.Qualifier ?? Context, e.Name) == TypeKind.Enum ? e.Name : null
+                        : _expectedEnum;
+                    string argument = "";
+                    WithExpectedEnum(element, () => argument = Render(call.Args[0], mode));
+                    sb.Append(t).Append(".Contains(").Append(argument).Append(')');
+                    return;
+                }
 
             // Collection predicates / aggregations (lambda argument).
             case "all":

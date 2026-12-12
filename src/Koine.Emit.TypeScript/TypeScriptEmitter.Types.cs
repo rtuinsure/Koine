@@ -844,7 +844,7 @@ public sealed partial class TypeScriptEmitter
             {
                 args.Add(translator.TranslateReconciled(value, EnumExpected(m, index, context), m.Type));
             }
-            else if (factory.Parameters.Any(p => MemberAnalysis.AutoBinds(p, m)))
+            else if (factory.Parameters.Any(p => MemberAnalysis.AutoBinds(p, m, index, context)))
             {
                 args.Add(TypeScriptNaming.ToCamelCase(m.Name));
             }
