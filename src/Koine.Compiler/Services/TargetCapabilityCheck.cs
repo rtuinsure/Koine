@@ -235,6 +235,79 @@ internal static class TargetCapabilityCheck
             }
         }
 
+        // An integer literal outside the 32-bit range, on a target whose Int is 32 bits (P26, D5). Only
+        // a literal the target writes into code is refused: a binding's arguments are left out when the
+        // target does not emit bindings or the build does not ask for the layer that holds them; a
+        // policy's reaction is only sketched in a doc comment; and a reference-only build keeps a stored
+        // field's default (a constructor parameter default) and enum data, but stubs every body.
+        if (unsupported.Contains(EmitConstruct.WideIntegerLiteral))
+        {
+            var bindingsEmitted = !unsupported.Contains(EmitConstruct.UseCaseBinding)
+                && !unsupported.Contains(EmitConstruct.UseCase)
+                && !unsupported.Contains(EmitConstruct.ApplicationLayer)
+                && EmitConstructs.RequestedBy(options).Any(c =>
+                    c is EmitConstruct.ApplicationLayer or EmitConstruct.ApiLayer or EmitConstruct.RealtimeLayer);
+            var wideLeftOut = new NodesIn();
+            if (!bindingsEmitted)
+            {
+                foreach (var binding in model.Contexts
+                    .SelectMany(ctx => ctx.Services)
+                    .SelectMany(service => service.UseCases)
+                    .Select(useCase => useCase.Binding)
+                    .OfType<BehaviorCall>())
+                {
+                    if (binding.Instance is { } instance)
+                    {
+                        wideLeftOut.Visit(instance);
+                    }
+
+                    foreach (var arg in binding.Args)
+                    {
+                        wideLeftOut.Visit(arg.Value);
+                    }
+                }
+            }
+
+            foreach (var arg in model.Contexts.SelectMany(ctx => ctx.Policies).SelectMany(p => p.Reaction.Args))
+            {
+                wideLeftOut.Visit(arg.Value);
+            }
+
+            HashSet<Expr>? kept = null;
+            if (options.ReferenceOnly)
+            {
+                var defaults = new NodesIn();
+                foreach (var initializer in model.Contexts.SelectMany(ctx => StoredDefaults(ctx.Types)))
+                {
+                    defaults.Visit(initializer);
+                }
+
+                kept = defaults.Nodes;
+            }
+
+            var wide = index.WideIntegerLiterals
+                .Where(l => !wideLeftOut.Nodes.Contains(l) && (kept is null || kept.Contains(l)))
+                .Concat(model.Contexts.SelectMany(ctx => WideEnumArguments(ctx.Types)))
+                .Distinct(ReferenceEqualityComparer.Instance)
+                .Cast<LiteralExpr>()
+                .OrderBy(l => l.Span.File, StringComparer.Ordinal).ThenBy(l => l.Span.Offset);
+            foreach (var literal in wide)
+            {
+                diagnostics.Add(Diagnostic.Error(
+                    DiagnosticCodes.IntegerLiteralUnsupportedByTarget,
+                    $"The '{target}' target writes Int as a 32-bit integer, so the integer literal '{literal.Text}' does not fit (-2147483648 to 2147483647). A Decimal value can be written '{literal.Text}.0'; an Int value this large cannot be generated for '{target}'.",
+                    literal.Span) with
+                {
+                    Properties = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["construct"] = nameof(EmitConstruct.WideIntegerLiteral),
+                        ["target"] = target,
+                        ["literal"] = literal.Text,
+                    },
+                });
+            }
+        }
+
         foreach (var requested in EmitConstructs.RequestedBy(options).Distinct())
         {
             Report(requested, OptionLabel(requested), SourceSpan.None);
@@ -285,6 +358,87 @@ internal static class TargetCapabilityCheck
         }
     }
 
+    /// <summary>
+    /// The integer literals outside the 32-bit range among the associated data of the enums in
+    /// <paramref name="types"/>, nested aggregates included. The expression checker does not see these
+    /// values: <see cref="Semantics.SemanticValidator"/> checks them as literals of the enum's signature.
+    /// </summary>
+    private static IEnumerable<LiteralExpr> WideEnumArguments(IReadOnlyList<TypeDecl> types)
+    {
+        foreach (var type in types)
+        {
+            switch (type)
+            {
+                case AggregateDecl aggregate:
+                    foreach (var literal in WideEnumArguments(aggregate.Types))
+                    {
+                        yield return literal;
+                    }
+
+                    break;
+
+                case EnumDecl en:
+                    foreach (var arg in en.Members.SelectMany(m => m.Args))
+                    {
+                        var (literal, negated) = arg switch
+                        {
+                            LiteralExpr l => (l, false),
+                            UnaryExpr { Op: UnaryOp.Negate, Operand: LiteralExpr l } => (l, true),
+                            _ => ((LiteralExpr?)null, false),
+                        };
+                        if (literal is { Kind: LiteralKind.Int } && !FitsInt(literal.Text, negated))
+                        {
+                            yield return literal;
+                        }
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The initializers of the stored fields in <paramref name="types"/>, nested aggregates included:
+    /// a field whose initializer reads no sibling member, which a target writes as a default value
+    /// rather than as a derived member's body.
+    /// </summary>
+    private static IEnumerable<Expr> StoredDefaults(IReadOnlyList<TypeDecl> types)
+    {
+        foreach (var type in types)
+        {
+            IReadOnlyList<Member> members = type switch
+            {
+                EntityDecl e => e.Members,
+                ValueObjectDecl v => v.Members,
+                EventDecl ev => ev.Members,
+                IntegrationEventDecl ie => ie.Members,
+                _ => [],
+            };
+            var names = members.Select(m => m.Name).ToHashSet(StringComparer.Ordinal);
+            foreach (var member in members)
+            {
+                if (member.Initializer is { } initializer && !MemberAnalysis.IsDerived(member, names))
+                {
+                    yield return initializer;
+                }
+            }
+
+            if (type is AggregateDecl aggregate)
+            {
+                foreach (var initializer in StoredDefaults(aggregate.Types))
+                {
+                    yield return initializer;
+                }
+            }
+        }
+    }
+
+    /// <summary>True when the digits <paramref name="text"/>, negated or not, fit a 32-bit integer.</summary>
+    private static bool FitsInt(string text, bool negated) =>
+        long.TryParse(negated ? "-" + text : text, System.Globalization.NumberStyles.AllowLeadingSign,
+            System.Globalization.CultureInfo.InvariantCulture, out var value)
+        && value is >= int.MinValue and <= int.MaxValue;
+
     private static string OptionLabel(EmitConstruct construct) => construct switch
     {
         EmitConstruct.ApplicationLayer => "the 'application' layer",
@@ -313,5 +467,7 @@ internal static class TargetCapabilityCheck
             Nodes.Add(n);
             base.VisitMemberAccess(n);
         }
+
+        protected override void VisitLiteral(LiteralExpr n) => Nodes.Add(n);
     }
 }

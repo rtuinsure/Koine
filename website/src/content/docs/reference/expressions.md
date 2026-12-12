@@ -92,6 +92,10 @@ Operators bind from **lowest** precedence (top) to **highest** (bottom):
 The atoms of every expression:
 
 - **Numbers** — `10`, `0.9`, `0.0` (a decimal literal carries no suffix in `.koi`; the emitter adds `m` for `Decimal`).
+  C# writes `Int` as a 32-bit `int`, so the C# target refuses an integer literal outside -2147483648 to
+  2147483647 (`KOI1706`). A `Decimal` value can be written as a decimal literal, `3000000000.0`; an `Int`
+  this large cannot be generated for C# until Koine has a 64-bit integer type. Java, Kotlin and Rust write
+  `Int` as 64 bits and keep it (see [T26](/Koine/reference/target-feature-matrix/#ev-t26)).
 - **Strings** — `"X"`, `", "` (double-quoted).
 - **Booleans** — `true`, `false`.
 - **Identifiers** — a field name, a factory/command parameter, or a bare enum member (resolved against the
@@ -383,6 +387,24 @@ public bool HasPhone => Phone is not null;
 There is no `null` literal in Koine — you never write `null`. Absence is expressed by leaving an optional
 field unset; you reach for it with `??`, `.isPresent`, and `.isNone`.
 :::
+
+### An optional Bool is never a condition
+
+A condition is a `requires`, an `invariant`, a `states` guard, a `spec`, the condition of an `if` or a
+`when`, an operand of `&&`, `||` or `!`, or the body of an `all`, `any` or `none` predicate. Each must be
+a plain `Bool`. A `Bool?` may be absent, and only the model knows what absent means, so it must say:
+
+| Koine | Absent counts as | Emitted C# |
+|-------|------------------|------------|
+| `approved == true` | false: only a real yes passes | `Approved == true` |
+| `approved != false` | true: anything but a real no passes | `Approved != false` |
+| `approved ?? false` | whatever the right-hand side says | `(Approved ?? false)` |
+
+Using a `Bool?` directly, as in `requires approved "…"` or `ready: Bool = !approved`, is `ConditionNotBool`
+(KOI0228), and so is any non-`Bool` condition such as `requires count "…"`. This holds after an
+`isPresent` test too: `approved.isPresent && approved` is refused, because the test does not change the
+type of the `approved` that follows it. A `Bool?` field may still hold or pass on an optional value,
+`flag: Bool? = approved`.
 
 ### Coalescing operands of different numeric types
 

@@ -190,6 +190,12 @@ service operations.
 - Comparisons: `== != < <= > >=`  •  Arithmetic: `+ - * /`  •  Logical: `&& || !`
 - Conditional: `if cond then a else b` (chainable).
 - Null handling: `a ?? b`, `x.isPresent`, `x.isNone`.
+- A condition (`requires`, `invariant`, `if`, `when`, `&&`, `||`, `!`, `all`/`any`/`none`) must be a plain
+  `Bool`. A `Bool?` never is, even after `isPresent`: write `x == true`, `x != false` or `x ?? false`
+  (`KOI0228`).
+- An identity (`CustomerId`) has one member, `value`; `customer.name` is `KOI0202`.
+- For the C# target an integer literal must fit 32 bits (`KOI1706`). A Decimal value can be written
+  `3000000000.0`; an Int this large cannot be generated for C#.
 - Strings: `.length`, `.trim`, `.lower`, `.upper`, `.isBlank`, `.startsWith(...)`, `.endsWith(...)`, `.contains(...)`.
 - Collections: `.count`, `.isEmpty`, `.isNotEmpty`, `.sum(x => expr)`, `.min`/`.max`,
   `.all(x => expr)`, `.any(x => expr)`, `.none(x => expr)`, `.contains(...)`, `.distinctBy(x => expr)`.
@@ -296,7 +302,7 @@ create open(customer: CustomerId, lines: List<OrderLine>) {
 - **Fields are initialized by parameter-name match:** each parameter whose name equals a field
   (`customer`, `lines`) sets that field. A required field with no matching parameter and no default /
   `?` is left uninitialized and raises `KOI0806` — give it a same-named parameter, a default, or make
-  it optional.
+  it optional. An unset `List`, `Set` or `Map` starts empty.
 
 <!-- topic: repository -->
 ## Repositories (`repository`)

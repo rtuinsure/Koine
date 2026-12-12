@@ -104,6 +104,30 @@ public sealed class ModelIndex
         }
     }
 
+    /// <summary>
+    /// Records an integer literal outside the 32-bit range that the checker accepted (P26, D5). Whether
+    /// it can be written is the target's question, answered by the target capability check.
+    /// </summary>
+    internal void NoteWideIntegerLiteral(LiteralExpr literal)
+    {
+        lock (_wideIntegerLiterals)
+        {
+            _wideIntegerLiterals.Add(literal);
+        }
+    }
+
+    /// <summary>The integer literals outside the 32-bit range the checker accepted, in source order.</summary>
+    internal IReadOnlyList<LiteralExpr> WideIntegerLiterals
+    {
+        get
+        {
+            lock (_wideIntegerLiterals)
+            {
+                return _wideIntegerLiterals.OrderBy(e => e.Span.File, StringComparer.Ordinal).ThenBy(e => e.Span.Offset).ToList();
+            }
+        }
+    }
+
     /// <summary>Records that <paramref name="node"/> resolved to a built-in numeric operation.</summary>
     internal void NoteNumericOperation(Expr node)
     {
@@ -152,6 +176,7 @@ public sealed class ModelIndex
     // the checker has in scope; it records the answer here so a later pass (the target capability
     // check) need not re-derive it. Guarded by its own lock: validation may run on several threads.
     private readonly HashSet<Expr> _numericOperations = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<LiteralExpr> _wideIntegerLiterals = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<CallExpr, OperationCall.Resolved> _operationCalls = new(ReferenceEqualityComparer.Instance);
 
     // `when` guards the checker typed as value guards: the body is not a plain Bool, so the guard is

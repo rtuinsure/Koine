@@ -46,8 +46,9 @@ public interface IEmitter
     /// occurrence of one of these in the model (or every one the build requests), so a construct the
     /// target would drop never vanishes silently. Each backend keeps its declaration next to its own
     /// code and removes an entry in the same change that implements the construct. The default is
-    /// <see cref="EmitConstructs.None"/>: the emitter claims everything, as the C# reference and the
-    /// doc emitters do.
+    /// <see cref="EmitConstructs.None"/>: the emitter claims everything, as the doc emitters do. The C#
+    /// reference declares one construct, an integer literal outside 32 bits, because its <c>Int</c> is
+    /// 32 bits (P26, D5).
     /// </summary>
     IReadOnlySet<EmitConstruct> UnsupportedConstructs => EmitConstructs.None;
 

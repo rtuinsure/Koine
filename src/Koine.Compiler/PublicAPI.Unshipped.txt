@@ -2269,6 +2269,9 @@ const Koine.Compiler.Diagnostics.DiagnosticCodes.ConstructUnsupportedByTarget = 
 const Koine.Compiler.Diagnostics.DiagnosticCodes.InvalidRoundingPoint = "KOI0225" -> string!
 const Koine.Compiler.Diagnostics.DiagnosticCodes.InvalidOperationCall = "KOI0226" -> string!
 const Koine.Compiler.Diagnostics.DiagnosticCodes.OperationCallCycle = "KOI0227" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.ConditionNotBool = "KOI0228" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.IntegerLiteralUnsupportedByTarget = "KOI1706" -> string!
+Koine.Compiler.Emit.EmitConstruct.WideIntegerLiteral = 19 -> Koine.Compiler.Emit.EmitConstruct
 const Koine.Compiler.Diagnostics.DiagnosticCodes.OperationCallUnsupportedByTarget = "KOI1705" -> string!
 const Koine.Compiler.Diagnostics.DiagnosticCodes.UnknownRoundingPoint = "KOI0224" -> string!
 override Koine.Compiler.Ast.RoundingDecl.<Clone>$() -> Koine.Compiler.Ast.RoundingDecl!

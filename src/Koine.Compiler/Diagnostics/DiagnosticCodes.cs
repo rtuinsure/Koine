@@ -94,6 +94,7 @@ public static class DiagnosticCodes
     public const string InvalidRoundingPoint = "KOI0225";
     public const string InvalidOperationCall = "KOI0226";
     public const string OperationCallCycle = "KOI0227";
+    public const string ConditionNotBool = "KOI0228";
 
     // ---- Determinism / value rules (KOI0300–0399) -------------------------
     public const string NowAsStoredDefault = "KOI0301";
@@ -276,6 +277,7 @@ public static class DiagnosticCodes
     public const string ConditionalAssignmentUnsupportedByTarget = "KOI1703";
     public const string NumericOperationUnsupportedByTarget = "KOI1704";
     public const string OperationCallUnsupportedByTarget = "KOI1705";
+    public const string IntegerLiteralUnsupportedByTarget = "KOI1706";
 
     /// <summary>
     /// A use case the target could implement is left unbound while the build emits the application
@@ -361,6 +363,7 @@ public static class DiagnosticCodes
             [UnknownRoundingPoint] = D(UnknownRoundingPoint, "A round names a rounding point that no context declares.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
             [InvalidOperationCall] = D(InvalidOperationCall, "An expression calls a domain-service operation it cannot call: the service has no such operation, the service has an operation without a body, the operation is named 'round', the arguments do not match the parameters, or the call is the value of a default or of a field with a state machine.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
             [OperationCallCycle] = D(OperationCallCycle, "A domain-service operation calls itself, directly or through other operations.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
+            [ConditionNotBool] = D(ConditionNotBool, "A condition is not a Bool, or is an optional Bool, which is never a condition.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
             [InvalidRoundingPoint] = D(InvalidRoundingPoint, "A rounding point is declared twice, or does not state exactly a places setting (a whole number from 0 to 28) and a mode setting (halfEven or halfAwayFromZero).", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
             [UnaryOperandTypeMismatch] = D(UnaryOperandTypeMismatch, "A unary '!' operand is not Bool, or a unary '-' operand is not Int/Decimal (optionally-wrapped in either case); no target has an operator for the actual operand type.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
 
@@ -540,6 +543,7 @@ public static class DiagnosticCodes
             // ---- Target capabilities -----------------------------------------
             [ConditionalAssignmentUnsupportedByTarget] = D(ConditionalAssignmentUnsupportedByTarget, "The model assigns a field conditionally ('field -> value when condition') and the chosen target does not implement conditional assignment. Unlike a construct that is left out (KOI1701), the assignment would be emitted unconditionally, so the build is refused, and the refusal cannot be suppressed or lowered. Write 'field -> if condition then value else field' (not for a field a 'states' block governs: that value is not checked against the state machine), or build a target that implements it.", DiagnosticCategory.Targets, DiagnosticSeverity.Error),
             [OperationCallUnsupportedByTarget] = D(OperationCallUnsupportedByTarget, "The model calls a domain-service operation from an expression and the chosen target does not implement the call yet. An expression cannot be left out of the generated code, so the build stops; see the target feature matrix.", DiagnosticCategory.Targets, DiagnosticSeverity.Error),
+            [IntegerLiteralUnsupportedByTarget] = D(IntegerLiteralUnsupportedByTarget, "The model writes an integer literal outside the 32-bit range (-2147483648 to 2147483647) and the chosen target writes Int as a 32-bit integer, so the literal has no correct spelling there. A Decimal value can be written as a Decimal literal ('3000000000.0'); an Int value this large cannot be generated for the target. The refusal cannot be suppressed; see the target feature matrix.", DiagnosticCategory.Targets, DiagnosticSeverity.Error),
             [NumericOperationUnsupportedByTarget] = D(NumericOperationUnsupportedByTarget, "The model uses a numeric operation on a single value (abs, min, max, clamp or round) and the chosen target does not implement it yet. An expression cannot be left out of the generated code, so the build stops; see the target feature matrix.", DiagnosticCategory.Targets, DiagnosticSeverity.Error),
             [ConstructUnsupportedByTarget] = D(ConstructUnsupportedByTarget, "The model uses a construct (or the build requests an option) that the chosen target cannot emit yet, so it is left out of the generated code; promote it to an error with --strict-target or diagnostics.KOI1701 = error.", DiagnosticCategory.Targets, DiagnosticSeverity.Warning),
             [UnboundUseCaseNeedsHandler] = D(UnboundUseCaseNeedsHandler, "A use case is not bound to an aggregate behavior while the build emits the application layer for a target that implements bindings, so the generated application service delegates it to a handler that is not generated; write that handler (and, unless the build uses MediatR, which finds it by scanning, name it where the application layer is registered), or bind the use case. Set diagnostics.KOI1702 = none once the handler exists.", DiagnosticCategory.Targets, DiagnosticSeverity.Warning),

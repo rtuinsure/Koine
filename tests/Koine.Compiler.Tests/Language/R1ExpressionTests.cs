@@ -569,7 +569,6 @@ public class R1ExpressionTests
 
     [Theory]
     [InlineData("value V { a: Bool\n notA: Bool = !a }")]
-    [InlineData("value V { a: Bool?\n notA: Bool = !a }")]
     [InlineData("value V { a: Int\n negA: Int = -a }")]
     [InlineData("value V { a: Int?\n negA: Int? = -a }")]
     [InlineData("value V { a: Decimal\n negA: Decimal = -a }")]
@@ -578,5 +577,19 @@ public class R1ExpressionTests
     {
         var src = $"context C {{\n  {member}\n}}\n";
         Diagnose(src).ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// <c>!a</c> on an optional Bool used to pass here, but its C# (<c>!A</c>, a <c>bool?</c>) did not
+    /// compile where a <c>bool</c> was needed. An optional Bool is never a condition (P26, D2), so the
+    /// model must say what an absent value means.
+    /// </summary>
+    [Theory]
+    [InlineData("value V { a: Bool?\n notA: Bool = !a }")]
+    [InlineData("value V { a: Bool?\n notA: Bool? = !a }")]
+    public void Not_on_an_optional_Bool_is_refused(string member)
+    {
+        var src = $"context C {{\n  {member}\n}}\n";
+        Diagnose(src).ShouldHaveSingleItem().Code.ShouldBe(DiagnosticCodes.ConditionNotBool);
     }
 }

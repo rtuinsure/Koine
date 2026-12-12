@@ -929,6 +929,7 @@ public sealed class SemanticValidator
         foreach (Invariant inv in invariants)
         {
             checker.Check(inv.Condition, scope);
+            checker.CheckCondition(inv.Condition, scope);
         }
     }
 
@@ -1029,6 +1030,7 @@ public sealed class SemanticValidator
                 }
 
                 checker.Check(spec.Condition, scope);
+                checker.CheckCondition(spec.Condition, scope, presenceOnly: true); // a non-Bool is KOI1004
 
                 TypeRef? inferred = resolver.Infer(spec.Condition, scope);
                 if (inferred is not null && inferred.Name != "Bool")
