@@ -822,7 +822,10 @@ public sealed class SemanticValidator
                 // THAT enum (not just any enum in the model). Resolved against the member's
                 // own declaring context (#1711) so a same-named, differently-kinded type
                 // declared elsewhere can't shadow it via the flat lookup.
+                // A bare name that is a sibling member is a read of it, not a default naming an enum
+                // member, and is checked below like any other initializer (P28).
                 if (m.Initializer is IdentifierExpr enumDefault
+                    && !scope.Contains(enumDefault.Name)
                     && index.Classify(resolver.Context, m.Type.Name) == TypeKind.Enum
                     && index.TryGetDecl(resolver.Context, m.Type.Name, out TypeDecl decl)
                     && decl is EnumDecl en)
@@ -839,7 +842,9 @@ public sealed class SemanticValidator
                 {
                     // A literal-zero divisor in an initializer is reported below, as KOI1606, naming the member.
                     checker.ReportsConstantDivisionByZero = false;
+                    var diagnosticsBeforeCheck = diagnostics.Count;
                     checker.Check(m.Initializer, scope, m.Type);
+                    var initializerHasErrors = diagnostics.Skip(diagnosticsBeforeCheck).Any(d => d.Severity == DiagnosticSeverity.Error);
                     checker.ReportsConstantDivisionByZero = true;
 
                     // A nullary builtin like `now` is non-deterministic, so it cannot be a
@@ -869,7 +874,9 @@ public sealed class SemanticValidator
                     }
 
                     // An optional value can't initialize a non-optional field without a fallback.
-                    TypeRef? initType = checker.EffectiveType(m.Initializer, scope);
+                    // Typed with the member's type as the hint, as every other typed position is: a bare
+                    // enum member several enums declare is read as the member's own enum (P28).
+                    TypeRef? initType = checker.TypeWhereExpected(m.Initializer, m.Type, scope);
                     if (initType is { IsOptional: true } && !m.Type.IsOptional)
                     {
                         diagnostics.Add(Diagnostic.Error(DiagnosticCodes.OptionalAssignedToNonOptional,
@@ -894,6 +901,19 @@ public sealed class SemanticValidator
                             : ("default for", "use an integral default");
                         diagnostics.Add(Diagnostic.FromSpan(DiagnosticCodes.NumericNarrowingConversion,
                             $"cannot implicitly convert Decimal to Int in {where} '{m.Name}'; declare the member 'Decimal', or {fix}",
+                            m.Initializer.Span));
+                    }
+                    else if (initType is not null
+                        && !initializerHasErrors
+                        && IsKnownTypeDeep(index, resolver.Context, m.Type)
+                        && !(initType.IsOptional && !m.Type.IsOptional)
+                        && !MemberAnalysis.IsAssignable(initType, m.Type))
+                    {
+                        // Any other type the member does not accept (D12): C# fails to compile it, and
+                        // the other targets store a value of the wrong type. Reported only when nothing
+                        // above already explains the initializer.
+                        diagnostics.Add(Diagnostic.FromSpan(DiagnosticCodes.MemberInitializerTypeMismatch,
+                            $"cannot initialize member '{m.Name}' of type '{ExpressionChecker.FullName(m.Type)}' with a value of type '{ExpressionChecker.FullName(initType)}'",
                             m.Initializer.Span));
                     }
 
@@ -1954,6 +1974,12 @@ public sealed class SemanticValidator
     /// otherwise report on the empty name (e.g. "unknown type ''").
     /// </summary>
     internal static bool IsPlaceholder(string? name) => string.IsNullOrEmpty(name);
+
+    /// <summary>True when a type and every generic argument in it name a known type (P28).</summary>
+    private static bool IsKnownTypeDeep(ModelIndex index, string? context, TypeRef type) =>
+        index.IsKnownType(context, type.Name)
+        && (type.Element is null || IsKnownTypeDeep(index, context, type.Element))
+        && (type.Value is null || IsKnownTypeDeep(index, context, type.Value));
 
     /// <summary>A <see cref="TypeRef"/> is a placeholder when it is an error/missing node or empty-named.</summary>
     internal static bool IsPlaceholder(TypeRef type) => IsErrorOrMissing(type) || IsPlaceholder(type.Name);

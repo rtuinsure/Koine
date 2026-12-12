@@ -889,6 +889,16 @@ internal sealed class CSharpExpressionTranslator
             bodyType = _resolver.Infer(let.Body, scope);
         }
 
+        // A bare enum member several enums declare is rendered as the expected enum's own (the hint the
+        // checker types it with, P28); the delegate must return that enum too, not the one the member
+        // name resolves to without a hint.
+        if (_expectedEnum is not null && bodyType is not null && bodyType.Name != _expectedEnum
+            && _index.Classify(Context, bodyType.Name) == TypeKind.Enum
+            && _resolver.Infer(let, EffectiveScope(), new TypeRef(_expectedEnum))?.Name == _expectedEnum)
+        {
+            bodyType = bodyType with { Name = _expectedEnum };
+        }
+
         var ret = bodyType is not null ? new CSharpTypeMapper(_index, _options).Map(bodyType) : "object";
 
         // Fully-qualify Func so the lowering never depends on a `using System;` in the

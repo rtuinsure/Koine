@@ -353,11 +353,25 @@ public sealed class TypeResolver
             // `if p then 0 else base` with `base: Decimal`) is visible to the KOI0217 narrowing guard
             // instead of hiding behind an Int-looking `then` (#975). Non-numeric branches keep the
             // existing then-preferring behavior unchanged.
+            // A bare enum member several enums declare, in one branch, is read as the other branch's
+            // enum when that branch names one of them concretely, as the checker reads it (KOI0209's
+            // branch resolution), before any hint: `if u then Active else phase` is a Phase, so a
+            // Status target refuses it (P28) instead of the C# mixing `Status.Active` with a Phase.
             KoineType result = IsNumericType(then) && IsNumericType(@else)
                 ? WiderNumeric(then, @else)
+                : IsSharedEnumMember(n.Then) && !IsSharedEnumMember(n.Else) && OwnsMember(@else, n.Then) ? @else
                 : then;
             return result.WithOptional(optional);
         }
+
+        /// <summary>A bare name, not bound in scope, that more than one visible enum declares as a member.</summary>
+        private bool IsSharedEnumMember(Expr expr) =>
+            expr is IdentifierExpr { Name: var name } && !_scope.Contains(name)
+            && Index.EnumsDeclaring(_owner.Context, name).Count > 1;
+
+        /// <summary>True when <paramref name="type"/> is one of the enums that declare the bare member <paramref name="member"/>.</summary>
+        private bool OwnsMember(KoineType type, Expr member) =>
+            member is IdentifierExpr { Name: var name } && Index.EnumsDeclaring(_owner.Context, name).Contains(type.Name);
 
         protected override KoineType VisitCoalesce(CoalesceExpr n)
         {
@@ -365,7 +379,13 @@ public sealed class TypeResolver
             // guarantees a value, so the `?? b` fallback can never actually fire regardless of `b`.
             KoineType left = Visit(n.Left);
             KoineType right = Visit(n.Right);
-            KoineType result = !left.IsError ? left : right;
+
+            // Two numeric sides join to the wider one, as an `if`'s branches do (VisitConditional): the
+            // value is either side, so `maybe ?? 1.5` with `maybe: Int?` is a Decimal, and the narrowing
+            // checks see it (P28).
+            KoineType result = !left.IsError && !right.IsError && IsNumericType(left) && IsNumericType(right)
+                ? WiderNumeric(left, right)
+                : !left.IsError ? left : right;
             return result.IsError ? ErrorType.Instance : result.WithOptional(left.IsOptional && (right.IsError || right.IsOptional));
         }
 

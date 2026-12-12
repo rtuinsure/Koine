@@ -247,6 +247,12 @@ sibling members. `status: OrderStatus = Draft` is a default (a literal); `total:
 is derived (it reads `lines`).
 :::
 
+The value of a default or a derived field must have a type the field accepts: the same type, or an
+`Int` for a `Decimal` field. `count: Int = name` or `flag: Bool = 3` is an error (`KOI0229`); an
+optional value for a non-optional field is `KOI0401`, and a `Decimal` for an `Int` field `KOI0217`. A
+bare enum member that several enums declare (`Active` in both `Status` and `Phase`) is read as the
+field's own enum, wherever it sits in the value: `lifecycle: Status = if urgent then Active else Draft`.
+
 ### 4.3.4 Invariants
 
 A type body may also carry `invariant` guards, which become constructor checks that throw
