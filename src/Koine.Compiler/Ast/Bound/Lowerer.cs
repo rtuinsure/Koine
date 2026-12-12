@@ -97,7 +97,10 @@ internal sealed class Lowerer : KoineSyntaxVisitor<BoundNode>
         _ => CollectionShape.None
     };
 
-    private KoineType TypeOf(Expr e) => _model.GetTypeInfo(e, _scope, _context);
+    // Only the C# emitter lowers, so a read the checker recorded as checked is typed as present (P29).
+    private TypeResolver? _typed;
+
+    private KoineType TypeOf(Expr e) => (_typed ??= _model.ResolverFor(_context).WithCheckedReads()).TypeOf(e, _scope);
 
     public override BoundNode VisitBinaryExpr(BinaryExpr n) =>
         new BoundBinary(n.Op, LowerExpr(n.Left), LowerExpr(n.Right)) { Syntax = n, Type = TypeOf(n) };

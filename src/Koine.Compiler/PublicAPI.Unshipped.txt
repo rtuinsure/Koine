@@ -2321,7 +2321,9 @@ Koine.Compiler.Ast.UnreadableAnnotation.Span.init -> void
 Koine.Compiler.Ast.UnreadableAnnotation.Problem.get -> string!
 Koine.Compiler.Ast.UnreadableAnnotation.Problem.init -> void
 const Koine.Compiler.Diagnostics.DiagnosticCodes.IdentityValueUnsupportedByTarget = "KOI1707" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.NarrowedReadUnsupportedByTarget = "KOI1708" -> string!
 Koine.Compiler.Emit.EmitConstruct.UntypedIdentityValue = 20 -> Koine.Compiler.Emit.EmitConstruct
+Koine.Compiler.Emit.EmitConstruct.NarrowedRead = 21 -> Koine.Compiler.Emit.EmitConstruct
 Koine.Compiler.Ast.UnreadableAnnotation.<Clone>$() -> Koine.Compiler.Ast.UnreadableAnnotation!
 Koine.Compiler.Ast.UnreadableAnnotation.Deconstruct(out Koine.Compiler.Ast.SourceSpan Span, out string! Problem) -> void
 Koine.Compiler.Ast.UnreadableAnnotation.Equals(Koine.Compiler.Ast.UnreadableAnnotation? other) -> bool

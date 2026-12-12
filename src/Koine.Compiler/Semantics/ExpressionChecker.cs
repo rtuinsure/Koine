@@ -15,6 +15,10 @@ internal sealed class ExpressionChecker
 {
     private readonly ModelIndex _index;
     private readonly TypeResolver _resolver;
+
+    // The declared types, ignoring checked reads (P29): D2's rule that an optional Bool is never a
+    // condition, and the choice between a value guard and a rule, are judged on them.
+    private readonly TypeResolver _declared;
     private readonly IReadOnlySet<string> _enumMembers;
     private readonly List<Diagnostic> _diagnostics;
     // Names of specs valid in the current expression's target type (R10.1); a bare
@@ -24,6 +28,10 @@ internal sealed class ExpressionChecker
     // Optional field names currently known to be non-null via a guard/condition
     // (flow narrowing). Saved/restored around guarded sub-expressions.
     private HashSet<string> _present = new(StringComparer.Ordinal);
+
+    // Reads that need not be present, so are never recorded as checked (P29): the left operand of `??`
+    // and the receiver of `isPresent` or `isNone`.
+    private readonly HashSet<Expr> _notReads = new(ReferenceEqualityComparer.Instance);
 
     // Value-object/entity arithmetic sub-expressions (by reference) already reported as a type
     // mismatch by one of the checks below. TypeResolver's best-effort inference deliberately does
@@ -48,7 +56,8 @@ internal sealed class ExpressionChecker
         IReadOnlySet<string>? specNames = null)
     {
         _index = index;
-        _resolver = resolver;
+        _resolver = resolver.WithCheckedReads();
+        _declared = resolver.Declared();
         _enumMembers = enumMembers;
         _diagnostics = diagnostics;
         _specNames = specNames ?? EmptySet;
@@ -86,6 +95,11 @@ internal sealed class ExpressionChecker
                             Suggestions.Best(id.Name, fieldCandidates));
                     }
                 }
+                else
+                {
+                    NoteIfChecked(id, scope);
+                }
+
                 break;
 
             case LiteralExpr lit:
@@ -137,7 +151,7 @@ internal sealed class ExpressionChecker
                 {
                     Check(g.Condition, scope);
                     CheckCondition(g.Condition, scope);
-                    if (_resolver.Infer(g.Body, scope) is { } bodyType && bodyType is not { Name: "Bool", IsOptional: false })
+                    if (_declared.Infer(g.Body, scope) is { } bodyType && bodyType is not { Name: "Bool", IsOptional: false })
                     {
                         _index.NoteValueGuard(g);
                     }
@@ -154,7 +168,17 @@ internal sealed class ExpressionChecker
                 }
 
                 Check(b.Left, scope);
-                Check(b.Right, scope);
+                if (b.Op is BinaryOp.And or BinaryOp.Or && !NarrowingMode.Legacy)
+                {
+                    // The right operand runs only when the left is true (`&&`) or false (`||`), so what
+                    // that proves present is checked there (P29).
+                    CheckNarrowed(b.Right, scope, b.Left, positive: b.Op == BinaryOp.And);
+                }
+                else
+                {
+                    Check(b.Right, scope);
+                }
+
                 if (b.Op is BinaryOp.And or BinaryOp.Or)
                 {
                     CheckCondition(b.Left, scope);
@@ -171,6 +195,7 @@ internal sealed class ExpressionChecker
                 break;
 
             case CoalesceExpr co:
+                _notReads.Add(co.Left);
                 Check(co.Left, scope, expected);
                 Check(co.Right, scope, expected);
                 // Resolve a bare shared enum member against the other side / expected type.
@@ -184,6 +209,8 @@ internal sealed class ExpressionChecker
                 // `if cond then a else b`: cond narrows a (true) / b (false).
                 CheckNarrowed(c.Then, scope, c.Condition, positive: true, expected);
                 CheckNarrowed(c.Else, scope, c.Condition, positive: false, expected);
+                NoteGuardedMemberPath(c.Then, c.Condition, positive: true, scope);
+                NoteGuardedMemberPath(c.Else, c.Condition, positive: false, scope);
 
                 // Resolve each branch against the other branch's concrete enum type
                 // (or the expected type) so a shared enum member doesn't depend on
@@ -226,22 +253,188 @@ internal sealed class ExpressionChecker
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         TypeScope bound = scope;
-        foreach (LetBinding binding in let.Bindings)
+        HashSet<string> saved = _present;
+        try
         {
-            Check(binding.Value, bound);
-            if (!seen.Add(binding.Name))
+            foreach (LetBinding binding in let.Bindings)
             {
-                Report(DiagnosticCodes.DuplicateLetBinding,
-                    $"duplicate let binding '{binding.Name}'", let);
+                // A copy of a checked read (`let y = amt in …`) is not read out: the local keeps the
+                // optional's declared type and is itself checked (P29). So `y ?? 0` and `y.isPresent`
+                // mean what they meant before, and a read such as `y * 2` is read out.
+                var copiesCheckedRead = !NarrowingMode.Legacy
+                    && binding.Value is IdentifierExpr copied
+                    && _present.Contains(copied.Name)
+                    && _declared.Infer(copied, bound) is { IsOptional: true };
+                if (copiesCheckedRead)
+                {
+                    _notReads.Add(binding.Value);
+                }
+
+                Check(binding.Value, bound);
+                if (!seen.Add(binding.Name))
+                {
+                    Report(DiagnosticCodes.DuplicateLetBinding,
+                        $"duplicate let binding '{binding.Name}'", let);
+                }
+
+                // The binding's value is in scope for the bindings that follow and the body
+                // (an undeterminable value resolves to ErrorType). It takes the value's type, which sees a
+                // checked read as present (P29), with the let's expected type as the hint, as the resolver
+                // and the C# type it (P28): `let x = Active in if u then x else Draft` binds a Status for a
+                // Status target.
+                bound = bound.With(binding.Name, _resolver.TypeOf(binding.Value, bound, expected));
+
+                // A binding that reuses a checked name is a new value; the check does not cover it (P29),
+                // unless the value is itself a checked read.
+                if (copiesCheckedRead)
+                {
+                    _present = new HashSet<string>(_present, StringComparer.Ordinal) { binding.Name };
+                }
+                else if (_present.Contains(binding.Name) && !NarrowingMode.Legacy)
+                {
+                    _present = new HashSet<string>(_present, StringComparer.Ordinal);
+                    _present.Remove(binding.Name);
+                }
             }
 
-            // The binding's value is in scope for the bindings that follow and the body
-            // (an undeterminable value resolves to ErrorType).
-            // Typed with the let's expected type as the hint, as the resolver and the C# type it
-            // (P28): `let x = Active in if u then x else Draft` binds a Status for a Status target.
-            bound = bound.With(binding.Name, _resolver.TypeOf(binding.Value, bound, expected));
+            Check(let.Body, bound, expected);
         }
-        Check(let.Body, bound, expected);
+        finally
+        {
+            _present = saved;
+        }
+    }
+
+    /// <summary>
+    /// Records <paramref name="id"/> as a checked read when it reads an optional value whose name a
+    /// condition has proved present (P29, D6). The left operand of <c>??</c> and the receiver of
+    /// <c>isPresent</c> or <c>isNone</c> are not reads that need the value.
+    /// </summary>
+    private void NoteIfChecked(IdentifierExpr id, TypeScope scope)
+    {
+        if (NarrowingMode.Legacy || !_present.Contains(id.Name) || _notReads.Contains(id))
+        {
+            return;
+        }
+
+        if (_declared.Infer(id, scope) is { IsOptional: true })
+        {
+            _index.NoteCheckedRead(id);
+        }
+    }
+
+    /// <summary>
+    /// Records the branch of an <c>if</c> that reads the member path its condition checks,
+    /// <c>if tg.d.isPresent then tg.d else 0</c>, which <see cref="EffectiveType"/> already accepts (P29).
+    /// </summary>
+    private void NoteGuardedMemberPath(Expr branch, Expr cond, bool positive, TypeScope scope)
+    {
+        if (!NarrowingMode.Legacy && branch is MemberAccessExpr && !_notReads.Contains(branch)
+            && IsGuardedRead(branch, cond, positive) && _declared.Infer(branch, scope) is { IsOptional: true })
+        {
+            _index.NoteCheckedRead(branch);
+        }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="check"/> with <paramref name="names"/> proved present, as a command's
+    /// <c>requires</c> proves them for the statements it covers (P29).
+    /// </summary>
+    internal void CheckPresuming(IEnumerable<string> names, Action check)
+    {
+        HashSet<string> saved = _present;
+        _present = new HashSet<string>(saved, StringComparer.Ordinal);
+        if (!NarrowingMode.Legacy)
+        {
+            _present.UnionWith(names);
+        }
+
+        try
+        {
+            check();
+        }
+        finally
+        {
+            _present = saved;
+        }
+    }
+
+    /// <summary>The names <paramref name="cond"/> proves present when it is true (P29).</summary>
+    internal static IReadOnlyList<string> ProvedPresent(Expr cond) => CollectPresent(cond, positive: true).ToList();
+
+    /// <summary>
+    /// The names of the checked reads in <paramref name="expr"/> that its own checks do not prove: an
+    /// earlier <c>requires</c> proved them (P29). The C# request validator uses it, since FluentValidation
+    /// runs every rule and such a read would throw when the earlier rule failed.
+    /// </summary>
+    internal static IReadOnlySet<string> CheckedNamesProvedElsewhere(Expr expr, ModelIndex index)
+    {
+        var walker = new ProvedElsewhereWalker(index);
+        walker.Visit(expr);
+        return walker.Names;
+    }
+
+    private sealed class ProvedElsewhereWalker(ModelIndex index) : ExprWalker
+    {
+        private HashSet<string> _local = new(StringComparer.Ordinal);
+
+        public HashSet<string> Names { get; } = new(StringComparer.Ordinal);
+
+        private void VisitProving(Expr e, IEnumerable<string> proved)
+        {
+            HashSet<string> saved = _local;
+            _local = new HashSet<string>(_local, StringComparer.Ordinal);
+            _local.UnionWith(proved);
+            try
+            {
+                Visit(e);
+            }
+            finally
+            {
+                _local = saved;
+            }
+        }
+
+        protected override void VisitBinary(BinaryExpr n)
+        {
+            switch (n.Op)
+            {
+                case BinaryOp.And:
+                    Visit(n.Left);
+                    VisitProving(n.Right, CollectPresent(n.Left, positive: true));
+                    break;
+                case BinaryOp.Or:
+                    Visit(n.Left);
+                    VisitProving(n.Right, CollectPresent(n.Left, positive: false));
+                    break;
+                default:
+                    base.VisitBinary(n);
+                    break;
+            }
+        }
+
+        protected override void VisitConditional(ConditionalExpr n)
+        {
+            Visit(n.Condition);
+            VisitProving(n.Then, CollectPresent(n.Condition, positive: true));
+            VisitProving(n.Else, CollectPresent(n.Condition, positive: false));
+        }
+
+        protected override void VisitGuard(GuardExpr n)
+        {
+            Visit(n.Condition);
+            VisitProving(n.Body, CollectPresent(n.Condition, positive: true));
+        }
+
+        protected override void VisitIdentifier(IdentifierExpr n)
+        {
+            if (index.IsCheckedRead(n) && !_local.Contains(n.Name))
+            {
+                Names.Add(n.Name);
+            }
+
+            base.VisitIdentifier(n);
+        }
     }
 
     private void CheckComparison(BinaryExpr b, TypeScope scope, TypeRef? expected = null)
@@ -899,7 +1092,11 @@ internal sealed class ExpressionChecker
             return;
         }
 
-        TypeRef? type = _resolver.Infer(cond, scope);
+        // A checked read keeps its declared type here: an optional Bool is never a condition, even once
+        // `isPresent` has checked it (D2, kept by P29).
+        TypeRef? type = cond is IdentifierExpr or MemberAccessExpr && _index.IsCheckedRead(cond)
+            ? _declared.Infer(cond, scope)
+            : _resolver.Infer(cond, scope);
         if (type is null || _index.Classify(_resolver.Context, type.Name) == TypeKind.Unknown && type.Name != "Bool")
         {
             return; // an unresolved name is already reported as unknown
@@ -1155,6 +1352,11 @@ internal sealed class ExpressionChecker
 
     private void CheckMember(MemberAccessExpr ma, TypeScope scope)
     {
+        if (ma.MemberName is "isPresent" or "isNone")
+        {
+            _notReads.Add(ma.Target);
+        }
+
         // Qualified enum reference `EnumType.Member`: validate the member, don't treat the enum
         // type name as a field. Resolved context-first via the same ResolveDecl(...) every other
         // lookup in this file uses (R13.2), so a same-named type legally declared in another
@@ -1373,13 +1575,29 @@ internal sealed class ExpressionChecker
                 TypeRef? element = TypeResolver.ElementOf(target);
                 // A null element resolves to ErrorType (the lambda parameter's type is undeterminable).
                 TypeScope inner = scope.With(lambda.Parameter, KoineType.From(element, _index));
-                Check(lambda.Body, inner);
-                if (op is "all" or "any" or "none")
+
+                // A parameter that reuses a checked name is a new value; the check does not cover it (P29).
+                HashSet<string> saved = _present;
+                if (_present.Contains(lambda.Parameter) && !NarrowingMode.Legacy)
                 {
-                    CheckCondition(lambda.Body, inner);
+                    _present = new HashSet<string>(_present, StringComparer.Ordinal);
+                    _present.Remove(lambda.Parameter);
                 }
 
-                CheckAggregateSelector(op, lambda, inner, call);
+                try
+                {
+                    Check(lambda.Body, inner);
+                    if (op is "all" or "any" or "none")
+                    {
+                        CheckCondition(lambda.Body, inner);
+                    }
+
+                    CheckAggregateSelector(op, lambda, inner, call);
+                }
+                finally
+                {
+                    _present = saved;
+                }
             }
             else
             {

@@ -32,6 +32,10 @@ internal sealed class CSharpExpressionTranslator
     private readonly ModelIndex _index;
     private readonly CSharpEmitterOptions _options;
     private readonly TypeResolver _resolver;
+
+    // The declared types, ignoring checked reads (P29): whether a guard is a rule or a value, and
+    // whether a recorded read is still nullable in C#, are judged on them.
+    private readonly TypeResolver _declared;
     private readonly TypeScope _scope;
     private readonly ISet<string> _memberNames;
     private readonly IReadOnlyDictionary<string, string> _enumMemberToType;
@@ -251,9 +255,18 @@ internal sealed class CSharpExpressionTranslator
     /// parameters, a lambda's parameter) as well as the members.
     /// </summary>
     private bool IsPlainBool(Expr expr) =>
-        (_boundTypes is not null && _boundTypes.TryGetValue(expr, out KoineType? t)
-            ? t.ToTypeRef()
-            : _resolver.Infer(expr, EffectiveScope())) is { Name: "Bool", IsOptional: false };
+        _declared.Infer(expr, EffectiveScope()) is { Name: "Bool", IsOptional: false };
+
+    /// <summary>
+    /// True when <paramref name="read"/> is a read the checker recorded as checked by <c>isPresent</c>
+    /// (P29, D6) and is still nullable in C#: it is written with its value read out.
+    /// </summary>
+    private bool IsCheckedNullableRead(Expr read) =>
+        _index.IsCheckedRead(read) && _declared.Infer(read, EffectiveScope()) is { IsOptional: true };
+
+    /// <summary>Reads the value out of a checked read; the throw cannot happen, because the read is checked.</summary>
+    private static string ReadOut(string rendered) =>
+        $"({rendered} ?? throw new InvalidOperationException(\"checked by isPresent\"))";
 
     // Spec bodies referenceable by name in the current target type (R10.1); a bare
     // reference to one is inlined (the spec is a named boolean expression).
@@ -376,7 +389,10 @@ internal sealed class CSharpExpressionTranslator
     {
         _index = index;
         _options = options ?? CSharpEmitterOptions.Empty;
-        _resolver = new TypeResolver(index, context);
+        // A read the checker recorded as checked is typed as present (P29), so nothing built on it is
+        // unwrapped a second time.
+        _resolver = new TypeResolver(index, context).WithCheckedReads();
+        _declared = _resolver.Declared();
         _scope = TypeScope.FromMembers(members, index);
         var memberNames = new HashSet<string>(members.Select(m => m.Name), StringComparer.Ordinal);
         _memberNames = memberNames;
@@ -688,7 +704,7 @@ internal sealed class CSharpExpressionTranslator
     /// <summary>Writes an operand, passing an enum-type hint when it is a bare identifier.</summary>
     private void WriteOperand(Expr expr, NameMode mode, StringBuilder sb, string? enumHint)
     {
-        if (expr is IdentifierExpr id)
+        if (expr is IdentifierExpr id && !IsCheckedNullableRead(id))
         {
             WriteIdentifier(id.Name, mode, sb, enumHint);
         }
@@ -718,6 +734,14 @@ internal sealed class CSharpExpressionTranslator
     {
         switch (expr)
         {
+            case IdentifierExpr id when IsCheckedNullableRead(id):
+                {
+                    var read = new StringBuilder();
+                    WriteIdentifier(id.Name, mode, read);
+                    sb.Append(ReadOut(read.ToString()));
+                    break;
+                }
+
             case IdentifierExpr id:
                 WriteIdentifier(id.Name, mode, sb);
                 break;
@@ -798,6 +822,14 @@ internal sealed class CSharpExpressionTranslator
                 Write(co.Right, mode, sb);
                 sb.Append(')');
                 break;
+
+            case MemberAccessExpr ma when IsCheckedNullableRead(ma):
+                {
+                    var read = new StringBuilder();
+                    WriteMemberAccess(ma, mode, read);
+                    sb.Append(ReadOut(read.ToString()));
+                    break;
+                }
 
             case MemberAccessExpr ma:
                 WriteMemberAccess(ma, mode, sb);

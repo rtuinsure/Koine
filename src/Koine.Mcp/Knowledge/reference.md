@@ -189,7 +189,10 @@ service operations.
 
 - Comparisons: `== != < <= > >=`  •  Arithmetic: `+ - * /`  •  Logical: `&& || !`
 - Conditional: `if cond then a else b` (chainable).
-- Null handling: `a ?? b`, `x.isPresent`, `x.isNone`.
+- Null handling: `a ?? b`, `x.isPresent`, `x.isNone`. A checked optional reads as present: in the `then`
+  of `if x.isPresent`, a `… when x.isPresent` value, the right of `x.isPresent && …` and `x.isNone || …`,
+  and the statements a `requires x.isPresent` covers. Only the C# target accepts the `&&`, `||` and
+  `requires` forms, and a value built from a checked read (`x * 2`); other targets refuse them (`KOI1708`).
 - A condition (`requires`, `invariant`, `if`, `when`, `&&`, `||`, `!`, `all`/`any`/`none`) must be a plain
   `Bool`. A `Bool?` never is, even after `isPresent`: write `x == true`, `x != false` or `x ?? false`
   (`KOI0228`).

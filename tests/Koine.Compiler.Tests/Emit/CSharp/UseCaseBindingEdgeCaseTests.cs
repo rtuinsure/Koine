@@ -208,9 +208,10 @@ public class UseCaseBindingEdgeCaseTests
         // `Open` is a member of three enums; each argument takes it from its parameter's own enum.
         desk.ShouldContain("new LoanCloseRequest(Id: loan, Status: LoanStatus.Open, Copy: CopyStatus.Open)");
         desk.ShouldContain("new LoanOpenRequest(Status: LoanStatus.Open)");
-        // A read the same expression guards with isPresent is present, and is unwrapped for the request.
-        desk.ShouldContain("Days: ((d is not null ? d : 0) ?? throw");
-        desk.ShouldContain("Id: ((alt is not null ? alt : main) ?? throw");
+        // A read the same expression guards with isPresent is checked, and its value is read out where
+        // it is read (P29), so the whole argument is present and is not unwrapped a second time.
+        desk.ShouldContain("Days: (d is not null ? (d ?? throw new InvalidOperationException(\"checked by isPresent\")) : 0)");
+        desk.ShouldContain("Id: (alt is not null ? (alt ?? throw new InvalidOperationException(\"checked by isPresent\")) : main)");
         ShouldCompile(files);
     }
 

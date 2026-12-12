@@ -302,9 +302,25 @@ public sealed class KoineCompiler
         // would reach a target that refuses one of its constructs.
         var failsValidation = Filter(Combine(compilation.SyntaxDiagnostics, semantic), filterOptions, files)
             .Any(d => d.Severity == DiagnosticSeverity.Error);
+        // P29 (D6): C# reads a checked optional's value out; the other targets keep the older rules. The
+        // old rules are run once more, on a fresh semantic model with that narrowing switched off, and
+        // each error they report (after the same filter) that the new rules do not is refused for the target.
+        IReadOnlyList<Diagnostic> narrowedOnly = [];
+        if (!failsValidation
+            && emitter.UnsupportedConstructs.Contains(EmitConstruct.NarrowedRead)
+            && compilation.SemanticModel.Index.HasCheckedReads)
+        {
+            var legacy = NarrowingMode.RunLegacy(() =>
+                CreateValidator().Validate(new SemanticModel(compilation.Model), TargetsFor(emitter)));
+            narrowedOnly = Filter(legacy, filterOptions, files)
+                .Where(d => d.Severity == DiagnosticSeverity.Error
+                    && !semantic.Any(n => n.Span == d.Span && (n.Code == d.Code || n.Severity == DiagnosticSeverity.Error)))
+                .ToList();
+        }
+
         var capability = failsValidation
             ? []
-            : TargetCapabilityCheck.Check(compilation.Model, emitter, emitterOptions, compilation.SemanticModel.Index);
+            : TargetCapabilityCheck.Check(compilation.Model, emitter, emitterOptions, compilation.SemanticModel.Index, narrowedOnly);
         // A refusal (an error-level capability diagnostic, KOI1703 or KOI1704) is not a notice the build
         // may silence: the target has no lowering for the construct, so emitting would throw or write
         // wrong code. It therefore bypasses the filter (a severity override or a `koine:disable`

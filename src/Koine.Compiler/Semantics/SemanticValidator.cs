@@ -20,6 +20,11 @@ public sealed class SemanticValidator
     /// names, then the model-scoped context map, then the interleaved per-context pass, then the
     /// whole-model satisfiability check. External analyzers run AFTER these built-ins.
     /// </summary>
+    /// <remarks>
+    /// P29: <see cref="PerContextAnalyzer"/> records the checked reads in the index, and
+    /// <see cref="SatisfiabilityAnalyzer"/> lowers expressions with a resolver that types those reads as
+    /// present (<c>Lowerer</c>), so the satisfiability check must stay after the per-context pass.
+    /// </remarks>
     internal static readonly IReadOnlyList<IModelAnalyzer> BuiltInAnalyzers = new IModelAnalyzer[]
     {
         new UniqueTypeNamesAnalyzer(),
@@ -79,6 +84,7 @@ public sealed class SemanticValidator
     {
         var diagnostics = new List<Diagnostic>();
         var context = new AnalyzerContext(semantic, diagnostics, targets);
+        semantic.Index.MarkValidated();
 
         foreach (IModelAnalyzer analyzer in BuiltInAnalyzers)
         {

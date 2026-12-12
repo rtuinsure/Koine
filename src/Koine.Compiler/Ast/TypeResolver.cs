@@ -108,6 +108,26 @@ public sealed class TypeResolver
         Context = context;
     }
 
+    private TypeResolver(ModelIndex index, string? context, bool checkedReads)
+        : this(index, context) => _usesCheckedReads = checkedReads;
+
+    /// <summary>When set, a read the checker recorded as checked is typed as present (P29).</summary>
+    private readonly bool _usesCheckedReads;
+
+    /// <summary>
+    /// This resolver, except that a read the checker recorded as checked (<see cref="ModelIndex.NoteCheckedRead"/>)
+    /// is typed as present, and so is anything built from it (P29, D6). The validators and the C#
+    /// translator use it; the other emitters keep the declared types, so their output for the models
+    /// they accept does not change. Off while <see cref="NarrowingMode.Legacy"/> is set.
+    /// </summary>
+    internal TypeResolver WithCheckedReads() =>
+        _usesCheckedReads ? this : new TypeResolver(_index, Context, checkedReads: true);
+
+    /// <summary>This resolver with the declared types, ignoring checked reads (P29).</summary>
+    internal TypeResolver Declared() => _usesCheckedReads ? new TypeResolver(_index, Context) : this;
+
+    private bool TypesCheckedReads => _usesCheckedReads && !NarrowingMode.Legacy;
+
     public static bool IsNumeric(TypeRef? t) => t is not null && t.Name is "Int" or "Decimal";
 
     public static bool IsBool(TypeRef? t) => t is not null && t.Name == "Bool";
@@ -200,6 +220,12 @@ public sealed class TypeResolver
         };
 
         protected override KoineType VisitIdentifier(IdentifierExpr n)
+        {
+            KoineType type = VisitIdentifierCore(n);
+            return _owner.TypesCheckedReads && type.IsOptional && Index.IsCheckedRead(n) ? type.WithOptional(false) : type;
+        }
+
+        private KoineType VisitIdentifierCore(IdentifierExpr n)
         {
             // A name bound to ErrorType (e.g. a let binding / lambda parameter whose type couldn't
             // be determined) propagates as unknown.
@@ -390,6 +416,12 @@ public sealed class TypeResolver
         }
 
         protected override KoineType VisitMemberAccess(MemberAccessExpr n)
+        {
+            KoineType type = VisitMemberAccessCore(n);
+            return _owner.TypesCheckedReads && type.IsOptional && Index.IsCheckedRead(n) ? type.WithOptional(false) : type;
+        }
+
+        private KoineType VisitMemberAccessCore(MemberAccessExpr n)
         {
             // Qualified enum reference: `EnumType.Member` -> the enum type. Resolved in this resolver's
             // own context (R13.2, #1897) — the flat IsEnumType let an `enum Phase` in ANOTHER context

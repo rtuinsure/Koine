@@ -28,15 +28,15 @@ A construct whose cell is ❌ is left out of that target's output. Since [#2221]
 
 | Target | ✅ | 🟡 partial | 🟡 in progress | ❌ | n/a | ✅ share |
 |---|---:|---:|---:|---:|---:|---:|
-| **C#** | 47 | 0 | 2 | 2 | 0 | 92% |
-| **TypeScript** | 47 | 0 | 0 | 4 | 0 | 92% |
-| **Python** | 48 | 0 | 0 | 3 | 0 | 94% |
-| **PHP** | 43 | 0 | 0 | 8 | 0 | 84% |
-| **Rust** | 41 | 1 | 0 | 9 | 0 | 80% |
-| **Java** | 46 | 1 | 0 | 4 | 0 | 90% |
-| **Kotlin** | 44 | 1 | 0 | 6 | 0 | 86% |
+| **C#** | 48 | 0 | 2 | 2 | 0 | 92% |
+| **TypeScript** | 47 | 0 | 0 | 5 | 0 | 90% |
+| **Python** | 48 | 0 | 0 | 4 | 0 | 92% |
+| **PHP** | 43 | 0 | 0 | 9 | 0 | 83% |
+| **Rust** | 41 | 1 | 0 | 10 | 0 | 79% |
+| **Java** | 46 | 1 | 0 | 5 | 0 | 88% |
+| **Kotlin** | 44 | 1 | 0 | 7 | 0 | 85% |
 
-Counts are over the 51 rows below. In short: **C#** is complete but for T26 and T27, which it refuses by design (two layers carry open follow-ups). Conditional assignment (T23) is implemented for C# and Python so far; numeric operations on a single value (T24) and calls of a service operation from an expression (T25) for C# only. Every other target refuses a model that uses one (`KOI1703`, `KOI1704`, `KOI1705`). An integer literal outside 32 bits (T26) is the reverse: every target but C# keeps it, and C# refuses it (`KOI1706`), because its `Int` is 32 bits. The value of a Guid or sequence key (T27) is refused by C# (`KOI1707`) until Koine has types for it; Rust, Java and Kotlin do not refuse it yet, and are partial there. Use-case binding (A10) is emitted by C# only; every other target lacks it, and the rest of this paragraph leaves it aside. **TypeScript** covers every other row. **Python** covers every row but T24 and T25: batch 3 added the application, API and realtime layers. **Java** covers every other row but T27: batch 5 added the framework-free API and realtime layers. **PHP** covers the tactical core, CQRS, the application layer, the layer-first layout, reference-only emit and source maps, and the infrastructure pipeline behaviors, but not the concrete repositories, the outbox, or the API and realtime layers. **Rust** covers the tactical core, including versioned aggregates, state-machine guards, specifications and domain services, plus the shared-kernel module, the layer-first layout, reference-only emit and the application layer; it misses the infrastructure, API and realtime layers. **Kotlin** covers the tactical core and, since [#2065](https://github.com/Atypical-Consulting/Koine/pull/2065), the strategic/CQRS layer, since [#2207](https://github.com/Atypical-Consulting/Koine/issues/2207) the application layer and, since [#2211](https://github.com/Atypical-Consulting/Koine/issues/2211)–[#2213](https://github.com/Atypical-Consulting/Koine/issues/2213), the dependency-free infrastructure layer; its remaining gaps are the API and realtime layers.
+Counts are over the 52 rows below. In short: **C#** is complete but for T26 and T27, which it refuses by design (two layers carry open follow-ups). Conditional assignment (T23) is implemented for C# and Python so far; numeric operations on a single value (T24) and calls of a service operation from an expression (T25) for C# only. Every other target refuses a model that uses one (`KOI1703`, `KOI1704`, `KOI1705`). An integer literal outside 32 bits (T26) is the reverse: every target but C# keeps it, and C# refuses it (`KOI1706`), because its `Int` is 32 bits. The value of a Guid or sequence key (T27) is refused by C# (`KOI1707`) until Koine has types for it; Rust, Java and Kotlin do not refuse it yet, and are partial there. An optional read checked by a logical operator or a `requires` (T28) is implemented for C# only; every other target refuses the reads it newly allows (`KOI1708`). Use-case binding (A10) is emitted by C# only; every other target lacks it, and the rest of this paragraph leaves it aside. **TypeScript** covers every other row. **Python** covers every row but T24 and T25: batch 3 added the application, API and realtime layers. **Java** covers every other row but T27: batch 5 added the framework-free API and realtime layers. **PHP** covers the tactical core, CQRS, the application layer, the layer-first layout, reference-only emit and source maps, and the infrastructure pipeline behaviors, but not the concrete repositories, the outbox, or the API and realtime layers. **Rust** covers the tactical core, including versioned aggregates, state-machine guards, specifications and domain services, plus the shared-kernel module, the layer-first layout, reference-only emit and the application layer; it misses the infrastructure, API and realtime layers. **Kotlin** covers the tactical core and, since [#2065](https://github.com/Atypical-Consulting/Koine/pull/2065), the strategic/CQRS layer, since [#2207](https://github.com/Atypical-Consulting/Koine/issues/2207) the application layer and, since [#2211](https://github.com/Atypical-Consulting/Koine/issues/2211)–[#2213](https://github.com/Atypical-Consulting/Koine/issues/2213), the dependency-free infrastructure layer; its remaining gaps are the API and realtime layers.
 
 ## Tactical
 
@@ -69,6 +69,7 @@ Counts are over the 51 rows below. In short: **C#** is complete but for T26 and 
 | [T25](#ev-t25) | A call of a service operation from an expression (`Rates.commission(gross, rate)`) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [T26](#ev-t26) | An integer literal outside 32 bits (`3000000000`) | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [T27](#ev-t27) | The value of a Guid or sequence key (`id.value`) | ❌ | ✅ | ✅ | ✅ | 🟡 | 🟡 | 🟡 |
+| [T28](#ev-t28) | An optional read the older rules refused, once checked (`amt.isPresent && amt > 5`, `if amt.isPresent then amt * 2 else 0`) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
 ## Application / CQRS
 
@@ -433,6 +434,15 @@ A natural key's `value` is the key itself, a `String` or an `Int`, and is checke
 - **TypeScript**, **Python**, **PHP** ✅: the value is written and the output is accepted; `IdentityValueTests.Other_targets_do_not_refuse_a_key_s_value`.
 - **Rust**, **Java** 🟡: not refused, and the generated text passes the key where a string is expected (known defect D11 in the fork's specs; no issue is open).
 - **Kotlin** 🟡: not refused, and its output has not been checked.
+
+<a id="ev-t28"></a>
+
+**T28 · An optional read the older rules refused, once checked (`amt.isPresent && amt > 5`, `if amt.isPresent then amt * 2 else 0`)**
+
+A read of an optional value where a present value is needed is valid once it is checked: inside the `then` of `if amt.isPresent`, the `else` of `if amt.isNone`, a value guard (`… when amt.isPresent`), the right side of `amt.isPresent && …` or `amt.isNone || …`, and every statement a `requires amt.isPresent` covers (P29, defect D6). This row is the reads the older rules refused: the right side of `&&` and `||`, statements after a `requires`, and a value built from a checked read in any of these places (`amt * 2`, `amt.abs`, a fold over it). Like T24 it is part of an expression, so a ❌ here is not the `KOI1701` notice: the build fails with `KOI1708`, which configuration and `koine:disable` cannot lower. The compiler finds these reads by running the older rules a second time: each error they report that the newer rules do not becomes a `KOI1708` that repeats the older message. Reads the older rules accepted (a bare read in the `then` of an `if` or a value guard, a comparison with `==`) are not refused.
+
+- **C#**: `CSharpExpressionTranslator.cs :: Write` reads the value out (`(Amt ?? throw new InvalidOperationException("checked by isPresent"))`); proven by `CheckedOptionalReadTests`, on the compiled output and on the scenario interpreter.
+- **TypeScript**, **Python**, **PHP**, **Rust**, **Java**, **Kotlin** ❌: refused with `KOI1708`; `CheckedOptionalReadTests.Other_targets_refuse_the_reads_the_old_rules_refused`. No issue is open for these yet.
 
 <a id="ev-a01"></a>
 

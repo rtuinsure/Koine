@@ -197,6 +197,14 @@ public sealed partial class CSharpEmitter : IEmitter
         // Reuse the shared resolution when given (the normal pipeline path); fall back to building
         // our own only when invoked standalone (e.g. a direct emitter test).
         var sema = semantic ?? new SemanticModel(model);
+
+        // A checked read (P29) is read out only once the validator has recorded it; a model emitted
+        // without validation (a direct call, the scenario runner) is validated here first.
+        if (!sema.Index.Validated)
+        {
+            _ = new Koine.Compiler.Semantics.SemanticValidator().Validate(sema);
+        }
+
         var index = sema.Index;
         var typeMapper = new CSharpTypeMapper(index, _options);
         Dictionary<string, string> enumMemberToType = BuildEnumMemberMap(model);

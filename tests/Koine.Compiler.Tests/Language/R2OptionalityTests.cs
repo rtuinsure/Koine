@@ -189,13 +189,11 @@ public class R2OptionalityTests
     }
 
     [Fact]
-    public void Sum_over_a_guard_narrowed_optional_selector_is_rejected()
+    public void Sum_over_a_guard_narrowed_optional_selector_is_accepted_for_CSharp_and_runs()
     {
-        // #1556: `qty` is guard-narrowed to present for the `then` branch, but the selector's
-        // inferred TypeRef still carries IsOptional (narrowing is checker-only, never fed back
-        // into TypeResolver), and the TS emitter can't render an optional-typed fold as valid
-        // `tsc --strict` output — so this must be rejected here, at the validator, uniformly
-        // across every emitter.
+        // #1556 rejected this because the selector's type stayed optional. P29 (D6) types a checked
+        // read as present and the C# reads `qty` out, so the selector is a plain Decimal. Other
+        // targets still refuse it (KOI1708; TypeScriptExpressionTests pins that).
         const string src =
             "context C {\n" +
             "  value V {\n" +
@@ -205,7 +203,17 @@ public class R2OptionalityTests
             "    total: Decimal? = if qty.isPresent then rates.sum(r => qty + r) else rate\n" +
             "  }\n" +
             "}\n";
-        Diagnose(src).ShouldContain(d => d.Message.Contains("sum requires a non-optional selector"));
+        Diagnose(src).ShouldBeEmpty();
+
+        var result = new KoineCompiler().Compile(src, new CSharpEmitter());
+        result.Success.ShouldBeTrue(string.Join("\n", result.Diagnostics));
+        var (asm, errors) = TestSupport.Compile(result.Files);
+        errors.ShouldBeEmpty();
+        Type v = asm!.GetType("C.V")!;
+        PropertyInfo total = v.GetProperty("Total")!;
+        object Make(int? qty) => Activator.CreateInstance(v, [1.5m, new List<decimal> { 1m, 2m }, qty])!;
+        total.GetValue(Make(10)).ShouldBe(23m);
+        total.GetValue(Make(null)).ShouldBe(1.5m);
     }
 
     [Fact]
