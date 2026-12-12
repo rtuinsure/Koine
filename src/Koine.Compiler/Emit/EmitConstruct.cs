@@ -95,6 +95,14 @@ public enum EmitConstruct
     /// write the read where it stands refuses it with an ERROR (<c>KOI1707</c>).
     /// </summary>
     UntypedIdentityValue,
+
+    /// <summary>
+    /// A read of an optional value where it must be present, covered by a check the old rules did not
+    /// follow: the right side of <c>&amp;&amp;</c> or <c>||</c>, or a statement after a <c>requires</c>
+    /// [T28]. A target that does not read the value out there refuses the read with an ERROR
+    /// (<c>KOI1708</c>); reads the old rules accepted are not refused.
+    /// </summary>
+    NarrowedRead,
 }
 
 /// <summary>Helpers for <see cref="EmitConstruct"/> declarations.</summary>

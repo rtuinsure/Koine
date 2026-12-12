@@ -102,7 +102,7 @@ public class NestedWhenGuardTests
     {
         // Not a rule: an optional value that is absent when the condition is false. The body is not
         // evaluated then, whatever it is (ValueGuardTests covers the other bodies).
-        Source("Stock.cs").ShouldContain("=> (Qty is not null ? (int?)((Qty / 2)) : null);");
+        Source("Stock.cs").ShouldContain("=> (Qty is not null ? (int?)(((Qty ?? throw new InvalidOperationException(\"checked by isPresent\")) / 2)) : null);");
 
         Type stock = Compile().GetType("Shop.Stock")!;
         PropertyInfo half = stock.GetProperty("Half")!;

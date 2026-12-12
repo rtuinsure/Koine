@@ -14,6 +14,7 @@ public sealed partial class JavaEmitter
         EmitConstruct.NumericOperation, // T24
         EmitConstruct.UseCaseBinding,      // A10 (no issue yet)
         EmitConstruct.OperationCall, // T25
+        EmitConstruct.NarrowedRead, // T28
     }.ToFrozenSet();
 
     /// <inheritdoc />

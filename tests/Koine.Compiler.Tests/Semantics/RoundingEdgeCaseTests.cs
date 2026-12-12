@@ -69,14 +69,14 @@ public class RoundingEdgeCaseTests
     // ------------------------------------------------------------------
 
     [Theory]
-    [InlineData("net.round(Gross)", "System.Math.Round(Net.Value, 2, System.MidpointRounding.ToEven)")]
-    [InlineData("net.abs", "System.Math.Abs(Net.Value)")]
-    [InlineData("net.min(cap)", "System.Math.Min(Net.Value, Cap)")]
-    [InlineData("cap.max(net)", "System.Math.Max(Cap, Net.Value)")]
-    [InlineData("net.clamp(0, cap)", "System.Math.Max(0, System.Math.Min(Net.Value, Cap))")]
+    [InlineData("net.round(Gross)", "System.Math.Round((Net ?? throw new InvalidOperationException(\"checked by isPresent\")), 2, System.MidpointRounding.ToEven)")]
+    [InlineData("net.abs", "System.Math.Abs((Net ?? throw new InvalidOperationException(\"checked by isPresent\")))")]
+    [InlineData("net.min(cap)", "System.Math.Min((Net ?? throw new InvalidOperationException(\"checked by isPresent\")), Cap)")]
+    [InlineData("cap.max(net)", "System.Math.Max(Cap, (Net ?? throw new InvalidOperationException(\"checked by isPresent\")))")]
+    [InlineData("net.clamp(0, cap)", "System.Math.Max(0, System.Math.Min((Net ?? throw new InvalidOperationException(\"checked by isPresent\")), Cap))")]
     public void A_narrowed_optional_is_read_through_its_value(string use, string emitted)
     {
-        // System.Math has no overload for decimal?, so the narrowed value is unwrapped.
+        // System.Math has no overload for decimal?, so the checked value is read out (P29).
         var result = Compile(
             "context Pricing {",
             "  rounding Gross { places: 2, mode: halfEven }",

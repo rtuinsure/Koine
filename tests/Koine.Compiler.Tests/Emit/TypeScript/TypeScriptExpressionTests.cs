@@ -722,10 +722,13 @@ public class TypeScriptExpressionTests
             }
             """;
 
+        // P29 (D6) accepts this for C#, which reads the checked `qty` out; TypeScript keeps the old rule,
+        // so it is refused with KOI1708, which carries the old KOI0404 message.
         var result = new KoineCompiler().Compile(src, new TypeScriptEmitter());
         result.Success.ShouldBeFalse();
         result.Diagnostics.ShouldContain(d =>
-            d.Message == "sum requires a non-optional selector; guard with isPresent or use '??' before folding");
+            d.Code == "KOI1708"
+            && d.Message.Contains("sum requires a non-optional selector; guard with isPresent or use '??' before folding"));
     }
 
     // ---------------------------------------------------------------------------------------------

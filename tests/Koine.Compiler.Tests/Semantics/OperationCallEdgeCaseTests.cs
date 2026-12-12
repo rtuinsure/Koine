@@ -160,10 +160,10 @@ public class OperationCallEdgeCaseTests
     // ------------------------------------------------------------------
 
     [Theory]
-    [InlineData("capped: Decimal = let c = cap in if c.isPresent then Rates.twice(c) else amount", "new Rates().Twice(c.Value)")]
-    [InlineData("capped: Decimal = let c = cap in if c.isPresent then c.max(1) else amount", "System.Math.Max(c.Value, 1)")]
-    [InlineData("capped: Decimal = let c = cap in if c.isPresent then c.abs else amount", "System.Math.Abs(c.Value)")]
-    [InlineData("allBig: Bool = parts.all(p => if p.isPresent then Rates.big(p) else true)", "new Rates().Big(p.Value)")]
+    [InlineData("capped: Decimal = let c = cap in if c.isPresent then Rates.twice(c) else amount", "new Rates().Twice((c ?? throw new InvalidOperationException(\"checked by isPresent\")))")]
+    [InlineData("capped: Decimal = let c = cap in if c.isPresent then c.max(1) else amount", "System.Math.Max((c ?? throw new InvalidOperationException(\"checked by isPresent\")), 1)")]
+    [InlineData("capped: Decimal = let c = cap in if c.isPresent then c.abs else amount", "System.Math.Abs((c ?? throw new InvalidOperationException(\"checked by isPresent\")))")]
+    [InlineData("allBig: Bool = parts.all(p => if p.isPresent then Rates.big(p) else true)", "new Rates().Big((p ?? throw new InvalidOperationException(\"checked by isPresent\")))")]
     public void A_narrowed_let_or_lambda_name_is_unwrapped_in_a_value_object(string member, string emitted)
     {
         CompileResult result = Compile(
@@ -533,10 +533,10 @@ public class OperationCallEdgeCaseTests
         "}");
 
     [Theory]
-    [InlineData("half: Decimal? = Rates.gross(qty) when qty.isPresent", "(Qty is not null ? (decimal?)(new Rates().Gross(Qty.Value)) : null)")]
+    [InlineData("half: Decimal? = Rates.gross(qty) when qty.isPresent", "(Qty is not null ? (decimal?)(new Rates().Gross((Qty ?? throw new InvalidOperationException(\"checked by isPresent\")))) : null)")]
     [InlineData("label: String? = Rates.named(name) when name.isPresent", "(Name is not null ? (string?)(new Rates().Named(")]
-    [InlineData("size: Decimal? = qty.abs when qty.isPresent", "(Qty is not null ? (decimal?)(System.Math.Abs(Qty.Value)) : null)")]
-    [InlineData("top: Decimal? = qty.max(1) when qty.isPresent", "(Qty is not null ? (decimal?)(System.Math.Max(Qty.Value, 1)) : null)")]
+    [InlineData("size: Decimal? = qty.abs when qty.isPresent", "(Qty is not null ? (decimal?)(System.Math.Abs((Qty ?? throw new InvalidOperationException(\"checked by isPresent\")))) : null)")]
+    [InlineData("top: Decimal? = qty.max(1) when qty.isPresent", "(Qty is not null ? (decimal?)(System.Math.Max((Qty ?? throw new InvalidOperationException(\"checked by isPresent\")), 1)) : null)")]
     [InlineData("pence: Decimal? = qty.round(2) when qty.isPresent", "(Qty is not null ? (decimal?)(")]
     public void A_guarded_operation_runs_only_when_its_condition_holds(string member, string emitted)
     {
@@ -554,7 +554,7 @@ public class OperationCallEdgeCaseTests
         CompileResult result = Guarded("plain: Decimal? = qty * 2 when qty.isPresent");
 
         ShouldBuild(result);
-        File(result, "Row.cs").ShouldContain("=> (Qty is not null ? (decimal?)((Qty * 2)) : null);");
+        File(result, "Row.cs").ShouldContain("=> (Qty is not null ? (decimal?)(((Qty ?? throw new InvalidOperationException(\"checked by isPresent\")) * 2)) : null);");
     }
 
     [Fact]
@@ -563,7 +563,7 @@ public class OperationCallEdgeCaseTests
         CompileResult result = Guarded("fine: Bool = Rates.ok(qty) when qty.isPresent");
 
         ShouldBuild(result);
-        File(result, "Row.cs").ShouldContain("(!(Qty is not null) || new Rates().Ok(Qty.Value))");
+        File(result, "Row.cs").ShouldContain("(!(Qty is not null) || new Rates().Ok((Qty ?? throw new InvalidOperationException(\"checked by isPresent\"))))");
     }
 
     [Theory]
@@ -602,8 +602,8 @@ public class OperationCallEdgeCaseTests
     [InlineData("a: Decimal = let discount = amount in Rates.gross(discount)", "return new Rates().Gross(__discount);")]
     [InlineData("a: Decimal = xs.sum(discount => discount.abs)", "Xs.Sum(__discount => System.Math.Abs(__discount))")]
     // The member is not optional and the local is: unwrapped once narrowed.
-    [InlineData("a: Decimal = let amount = discount in if amount.isPresent then Rates.gross(amount) else 0", "new Rates().Gross(__amount.Value)")]
-    [InlineData("a: Decimal = ys.sum(amount => if amount.isPresent then Rates.gross(amount) else 0)", "new Rates().Gross(__amount.Value)")]
+    [InlineData("a: Decimal = let amount = discount in if amount.isPresent then Rates.gross(amount) else 0", "new Rates().Gross((__amount ?? throw new InvalidOperationException(\"checked by isPresent\")))")]
+    [InlineData("a: Decimal = ys.sum(amount => if amount.isPresent then Rates.gross(amount) else 0)", "new Rates().Gross((__amount ?? throw new InvalidOperationException(\"checked by isPresent\")))")]
     public void A_local_that_has_a_member_s_name_is_unwrapped_by_its_own_type(string member, string emitted)
     {
         CompileResult result = Compile(

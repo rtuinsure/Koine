@@ -153,8 +153,8 @@ public class OperationCallTests
     }
 
     [Theory]
-    [InlineData("out: Decimal = if maybe.isPresent then Rates.gross(maybe) else 0", "new Rates().Gross(Maybe.Value)")]
-    [InlineData("out: String = if note.isPresent then Rates.tag(note) else label", "new Rates().Tag((Note ?? throw new System.InvalidOperationException(\"narrowed by isPresent\")))")]
+    [InlineData("out: Decimal = if maybe.isPresent then Rates.gross(maybe) else 0", "new Rates().Gross((Maybe ?? throw new InvalidOperationException(\"checked by isPresent\")))")]
+    [InlineData("out: String = if note.isPresent then Rates.tag(note) else label", "new Rates().Tag((Note ?? throw new InvalidOperationException(\"checked by isPresent\")))")]
     [InlineData("out: Decimal = Rates.gross(maybe ?? 0)", "new Rates().Gross((Maybe ?? 0))")]
     public void An_optional_narrowed_to_present_is_unwrapped_for_a_required_parameter(string member, string emitted)
     {

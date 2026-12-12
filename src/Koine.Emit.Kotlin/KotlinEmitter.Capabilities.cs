@@ -16,6 +16,7 @@ public sealed partial class KotlinEmitter
         EmitConstruct.ConditionalAssignment, // T23
         EmitConstruct.NumericOperation,    // T24
         EmitConstruct.OperationCall, // T25
+        EmitConstruct.NarrowedRead, // T28
     }.ToFrozenSet();
 
     /// <inheritdoc />

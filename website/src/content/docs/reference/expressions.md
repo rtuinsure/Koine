@@ -388,6 +388,43 @@ There is no `null` literal in Koine — you never write `null`. Absence is expre
 field unset; you reach for it with `??`, `.isPresent`, and `.isNone`.
 :::
 
+### Reading an optional value once it is checked
+
+Where a condition proves an optional value present, a read of it by its bare name is accepted where a
+present value is needed:
+
+| Check | Where the value counts as present |
+|-------|-----------------------------------|
+| `if amt.isPresent then … else …` | the `then` branch (the `else` branch for `amt.isNone`) |
+| `… when amt.isPresent` | the guarded value |
+| `amt.isPresent && …` | the right operand |
+| `amt.isNone \|\| …` | the right operand |
+| `requires amt.isPresent "…"` | every statement the `requires` covers |
+
+A `requires` is judged in the order the generated code runs: every `requires` before any assignment, and
+every `emit`, `publish` and `result` after every assignment. So its check holds for an assignment unless an
+earlier assignment gave the field a value that may be absent, and for an `emit`, `publish` or `result`
+unless any assignment does. A `requires … when g` proves nothing. A `let` binding or a lambda parameter that
+reuses the checked name ends the check inside it.
+
+```koine
+x: Decimal = if amt.isPresent then amt * 2 else 0
+big: Bool  = amt.isPresent && amt > 100
+
+command add() {
+  requires amt.isPresent "amt is needed"
+  total -> total + amt
+}
+```
+
+The C# reads the value out where the model reads it:
+`Total = Total + (Amt ?? throw new InvalidOperationException("checked by isPresent"));`. The throw cannot
+happen, because the read is checked. A member path checked by an `if`, `if tg.d.isPresent then tg.d else 0`,
+is read out too; `&&` and `||` check bare names only. Only the C# target accepts the reads the older rules
+refused: after `&&`, `||` or a `requires`, and a value built from a checked read anywhere, such as
+`if amt.isPresent then amt * 2 else 0`. The other targets refuse those reads with
+`NarrowedReadUnsupportedByTarget` (KOI1708).
+
 ### An optional Bool is never a condition
 
 A condition is a `requires`, an `invariant`, a `states` guard, a `spec`, the condition of an `if` or a
@@ -402,8 +439,8 @@ a plain `Bool`. A `Bool?` may be absent, and only the model knows what absent me
 
 Using a `Bool?` directly, as in `requires approved "…"` or `ready: Bool = !approved`, is `ConditionNotBool`
 (KOI0228), and so is any non-`Bool` condition such as `requires count "…"`. This holds after an
-`isPresent` test too: `approved.isPresent && approved` is refused, because the test does not change the
-type of the `approved` that follows it. A `Bool?` field may still hold or pass on an optional value,
+`isPresent` test too: `approved.isPresent && approved` is refused. The test lets a checked `approved` be
+read as a value (`if approved.isPresent then approved else false`), but never as a condition. A `Bool?` field may still hold or pass on an optional value,
 `flag: Bool? = approved`.
 
 ### Coalescing operands of different numeric types

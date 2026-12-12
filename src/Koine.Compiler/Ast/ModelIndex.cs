@@ -105,6 +105,73 @@ public sealed class ModelIndex
     }
 
     /// <summary>
+    /// Records a read of an optional value that a condition proves present (P29, D6): a bare name the
+    /// <c>isPresent</c> checks of an <c>if</c>, a <c>when</c>, <c>&amp;&amp;</c>, <c>||</c> or a
+    /// <c>requires</c> cover, or a guarded member path. A resolver made with
+    /// <see cref="TypeResolver.WithCheckedReads"/> types it as present, and the C# reads its value out.
+    /// </summary>
+    internal void NoteCheckedRead(Expr read)
+    {
+        lock (_checkedReads)
+        {
+            _checkedReads.Add(read);
+        }
+    }
+
+    /// <summary>The names of the reads under <paramref name="expr"/> the checker recorded as checked (P29).</summary>
+    internal IReadOnlySet<string> CheckedNamesIn(Expr expr)
+    {
+        var walker = new CheckedNames(this);
+        walker.Visit(expr);
+        return walker.Names;
+    }
+
+    private sealed class CheckedNames(ModelIndex index) : ExprWalker
+    {
+        public HashSet<string> Names { get; } = new(StringComparer.Ordinal);
+
+        public override void Visit(Expr e)
+        {
+            if (e is IdentifierExpr id && index.IsCheckedRead(id))
+            {
+                Names.Add(id.Name);
+            }
+
+            base.Visit(e);
+        }
+    }
+
+    /// <summary>
+    /// True once a <see cref="Koine.Compiler.Semantics.SemanticValidator"/> has run over this index, so the
+    /// checked reads (P29) are recorded. An emitter given an index that was never validated runs the
+    /// validator first; otherwise a checked read would not be read out and the output would not compile.
+    /// </summary>
+    internal bool Validated { get; private set; }
+
+    internal void MarkValidated() => Validated = true;
+
+    /// <summary>True when the checker recorded at least one checked read (P29).</summary>
+    internal bool HasCheckedReads
+    {
+        get
+        {
+            lock (_checkedReads)
+            {
+                return _checkedReads.Count > 0;
+            }
+        }
+    }
+
+    /// <summary>True when the checker recorded <paramref name="read"/> as a checked read (P29).</summary>
+    internal bool IsCheckedRead(Expr read)
+    {
+        lock (_checkedReads)
+        {
+            return _checkedReads.Contains(read);
+        }
+    }
+
+    /// <summary>
     /// Records an integer literal outside the 32-bit range that the checker accepted (P26, D5). Whether
     /// it can be written is the target's question, answered by the target capability check.
     /// </summary>
@@ -212,6 +279,7 @@ public sealed class ModelIndex
     // has each guard's scope (let and lambda names) to type its body; the scenario interpreter, which
     // has values but no types, reads the answer here.
     private readonly HashSet<GuardExpr> _valueGuards = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Expr> _checkedReads = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<string> _idTypeNames = new(StringComparer.Ordinal);
 
     // Per-context resolution (R13.2/R13.3). _declaringContexts: a simple type name -> the

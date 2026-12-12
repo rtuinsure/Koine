@@ -20,8 +20,10 @@ namespace Koine.Compiler.Services;
 internal static class TargetCapabilityCheck
 {
     public static IReadOnlyList<Diagnostic> Check(
-        KoineModel model, IEmitter emitter, EmitterOptions options, ModelIndex index)
+        KoineModel model, IEmitter emitter, EmitterOptions options, ModelIndex index,
+        IReadOnlyList<Diagnostic>? narrowedOnly = null)
     {
+        narrowedOnly ??= [];
         var unsupported = emitter.UnsupportedConstructs;
 
         // An unbound use case needs a hand-written handler only where the application layer is both
@@ -244,7 +246,8 @@ internal static class TargetCapabilityCheck
         // data, but stubs every body.
         var refusesWide = unsupported.Contains(EmitConstruct.WideIntegerLiteral);
         var refusesKeys = unsupported.Contains(EmitConstruct.UntypedIdentityValue);
-        if (refusesWide || refusesKeys)
+        var refusesNarrowed = unsupported.Contains(EmitConstruct.NarrowedRead) && narrowedOnly.Count > 0;
+        if (refusesWide || refusesKeys || refusesNarrowed)
         {
             var bindingsEmitted = !unsupported.Contains(EmitConstruct.UseCaseBinding)
                 && !unsupported.Contains(EmitConstruct.UseCase)
@@ -252,6 +255,14 @@ internal static class TargetCapabilityCheck
                 && EmitConstructs.RequestedBy(options).Any(c =>
                     c is EmitConstruct.ApplicationLayer or EmitConstruct.ApiLayer or EmitConstruct.RealtimeLayer);
             var wideLeftOut = new NodesIn();
+            // The roots of what is left out, for a refusal reported at a span rather than at a node.
+            var leftOutRoots = new List<Expr>();
+            void LeaveOut(Expr e)
+            {
+                wideLeftOut.Visit(e);
+                leftOutRoots.Add(e);
+            }
+
             if (!bindingsEmitted)
             {
                 foreach (var binding in model.Contexts
@@ -262,25 +273,25 @@ internal static class TargetCapabilityCheck
                 {
                     if (binding.Instance is { } instance)
                     {
-                        wideLeftOut.Visit(instance);
+                        LeaveOut(instance);
                     }
 
                     foreach (var arg in binding.Args)
                     {
-                        wideLeftOut.Visit(arg.Value);
+                        LeaveOut(arg.Value);
                     }
                 }
             }
 
             foreach (var arg in model.Contexts.SelectMany(ctx => ctx.Policies).SelectMany(p => p.Reaction.Args))
             {
-                wideLeftOut.Visit(arg.Value);
+                LeaveOut(arg.Value);
             }
 
             // A `states` rule's guard is written only into a transition of that field to one of the
             // rule's targets, named as a bare state; with no such transition it is never written. The
             // model is walked only when the checker noted something a guard could hold.
-            var noted = index.WideIntegerLiterals.Count > 0 || index.UntypedIdentityValues.Count > 0;
+            var noted = index.WideIntegerLiterals.Count > 0 || index.UntypedIdentityValues.Count > 0 || refusesNarrowed;
             foreach (var entity in noted
                 ? model.Contexts.SelectMany(ctx => NodeWalker.Descendants(ctx)).OfType<EntityDecl>()
                 : [])
@@ -291,25 +302,57 @@ internal static class TargetCapabilityCheck
                     {
                         if (rule.Guard is { } guard && !TransitionsTo(entity, states.Field, rule))
                         {
-                            wideLeftOut.Visit(guard);
+                            LeaveOut(guard);
                         }
                     }
                 }
             }
 
             HashSet<Expr>? kept = null;
+            List<Expr>? keptRoots = null;
             if (options.ReferenceOnly)
             {
                 var defaults = new NodesIn();
+                keptRoots = [];
                 foreach (var initializer in model.Contexts.SelectMany(ctx => StoredDefaults(ctx.Types)))
                 {
                     defaults.Visit(initializer);
+                    keptRoots.Add(initializer);
                 }
 
                 kept = defaults.Nodes;
             }
 
             bool Written(Expr e) => !wideLeftOut.Nodes.Contains(e) && (kept is null || kept.Contains(e));
+
+            static bool Within(SourceSpan span, Expr root) =>
+                root.Span.File == span.File && root.Span.Length > 0
+                && span.Offset >= root.Span.Offset && span.Offset < root.Span.Offset + root.Span.Length;
+
+            bool WrittenAt(SourceSpan span) =>
+                !leftOutRoots.Any(r => Within(span, r)) && (keptRoots is null || keptRoots.Any(r => Within(span, r)));
+
+            // P29 (D6): a read the old rules refused and the new rules accept, which this target does not
+            // read out (KOI1708).
+            var narrowed = refusesNarrowed
+                ? narrowedOnly.Where(d => WrittenAt(d.Span)).DistinctBy(d => d.Span)
+                    .OrderBy(d => d.Span.File, StringComparer.Ordinal).ThenBy(d => d.Span.Offset)
+                : Enumerable.Empty<Diagnostic>();
+            foreach (var old in narrowed)
+            {
+                diagnostics.Add(Diagnostic.Error(
+                    DiagnosticCodes.NarrowedReadUnsupportedByTarget,
+                    $"The '{target}' target keeps the older rules for optional values, which refuse this: {old.Message.TrimEnd('.')}. Only the C# target reads an optional value out where a check proves it present. Write 'value ?? fallback' instead.",
+                    old.Span) with
+                {
+                    Properties = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["construct"] = nameof(EmitConstruct.NarrowedRead),
+                        ["target"] = target,
+                        ["old"] = old.Code,
+                    },
+                });
+            }
 
             var keys = refusesKeys ? index.UntypedIdentityValues.Where(k => Written(k.Read)) : [];
             foreach (var (read, strategy) in keys)

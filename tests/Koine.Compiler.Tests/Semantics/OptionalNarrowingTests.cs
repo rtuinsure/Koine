@@ -30,8 +30,13 @@ public class OptionalNarrowingTests
     [Fact]
     public void Emit_after_transition_is_accepted() => Errors("at -> now\n emit Placed(at: at)").ShouldBe(1);
 
+    // P29: the generated code raises events after every assignment, so a publish written before the
+    // transition still reads the assigned value.
     [Fact]
-    public void Read_before_transition_is_rejected() => Errors("publish PlacedOut(at: at)\n at -> now").ShouldBe(2);
+    public void Read_written_before_transition_is_accepted() => Errors("publish PlacedOut(at: at)\n at -> now").ShouldBe(1);
+
+    [Fact]
+    public void Read_before_a_later_optional_transition_is_rejected() => Errors("at -> now\n publish PlacedOut(at: at)\n at -> other").ShouldBe(2);
 
     [Fact]
     public void Optional_source_does_not_narrow() => Errors("at -> other\n publish PlacedOut(at: at)").ShouldBeGreaterThan(1);

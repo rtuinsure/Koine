@@ -591,6 +591,14 @@ public sealed partial class CSharpEmitter
         var paramNames = new HashSet<string>(parameters.Select(p => p.Name), StringComparer.Ordinal);
         var paramMembers = parameters.Select(p => new Member(p.Name, p.Type, null)).ToList();
         var reqTranslator = new CSharpExpressionTranslator(index, paramMembers, enumMemberToType, memberReceiver: "x", context: context, options: _options);
+
+        // FluentValidation runs every rule. A rule that reads a parameter an earlier `requires` checked
+        // with `isPresent` (P29) would throw when it is absent, so it runs only when an earlier rule of
+        // this validator proves it present; the earlier rule reports the failure. When no earlier rule
+        // here proves it (the proving `requires` also reads the aggregate, so it is not a validator
+        // rule), the rule is left out: the aggregate's own `requires` still enforces it.
+        // Each entry's guard is what must hold for the rule to have run and passed.
+        var earlier = new List<(string Guard, IReadOnlyList<string> Proves)>();
         foreach (RequiresClause req in body.OfType<RequiresClause>())
         {
             if (!ReferencesOnly(req.Condition, paramNames, index, context) || !TryTranslate(reqTranslator, req.Condition, out var predicate))
@@ -598,9 +606,27 @@ public sealed partial class CSharpEmitter
                 continue;
             }
 
+            var needed = Koine.Compiler.Semantics.ExpressionChecker.CheckedNamesProvedElsewhere(req.Condition, index);
+            if (needed.Any(n => !earlier.Any(e => e.Proves.Contains(n))))
+            {
+                continue;
+            }
+
+            var conditions = earlier.Where(e => e.Proves.Any(needed.Contains)).Select(e => e.Guard).Distinct().ToList();
             var message = req.Message ?? SynthesizeMessage(req.Condition);
             rules.Append(Indent).Append(Indent).Append("RuleFor(x => x).Must(x => ").Append(predicate)
-                 .Append(").WithMessage(\"").Append(EscapeCSharpString(message)).Append("\");\n");
+                 .Append(").WithMessage(\"").Append(EscapeCSharpString(message)).Append("\")");
+            if (conditions.Count > 0)
+            {
+                rules.Append("\n").Append(Indent).Append(Indent).Append(Indent).Append(".When(x => ")
+                     .Append(string.Join(" && ", conditions.Select(c => $"({c})"))).Append(')');
+            }
+
+            rules.Append(";\n");
+            var guard = conditions.Count == 0
+                ? predicate
+                : string.Join(" && ", conditions.Append(predicate).Select(c => $"({c})"));
+            earlier.Add((guard, Koine.Compiler.Semantics.ExpressionChecker.ProvedPresent(req.Condition)));
             usesLinq |= ExprUsesLinq(req.Condition);
         }
 
@@ -1123,7 +1149,7 @@ public sealed partial class CSharpEmitter
         var context = ns;
         var parameters = uc.Parameters.Select(p => new Member(p.Name, p.Type, null)).ToList();
         var translator = new CSharpExpressionTranslator(index, parameters, enumMemberToType, context: context, options: _options);
-        var resolver = new TypeResolver(index, context);
+        var resolver = new TypeResolver(index, context).WithCheckedReads();
         TypeScope scope = TypeScope.FromParams(uc.Parameters, index);
         string Render(Expr value, TypeRef? target = null)
         {

@@ -62,7 +62,8 @@ public sealed class AnalyzerContext
         var key = context ?? "\0";
         if (!_resolvers.TryGetValue(key, out TypeResolver? resolver))
         {
-            resolver = new TypeResolver(Index, context);
+            // A read the checker recorded as checked is present (P29): the checks after the walk see it.
+            resolver = new TypeResolver(Index, context).WithCheckedReads();
             _resolvers[key] = resolver;
         }
 

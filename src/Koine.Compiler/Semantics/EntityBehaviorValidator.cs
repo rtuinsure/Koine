@@ -128,13 +128,38 @@ internal static class EntityBehaviorValidator
             }
 
             var narrowed = new Dictionary<string, KoineType>(StringComparer.Ordinal);
+
+            // P29: a `requires` proves names present for the statements it covers, judged in the order the
+            // generated code runs. Every `requires` runs first, in source order; then every assignment, in
+            // source order; then every emit, publish and result. So an assignment sees every `requires`
+            // unless an earlier assignment gave the field a value that may be absent, and an emit, publish
+            // or result sees them unless any assignment did. A parameter is read by its own name, so an
+            // assignment to a same-named field does not end its check.
+            var parameterNames = cmd.Parameters.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+            var requiresSoFar = new List<string>();
+            var allRequires = cmd.Body.OfType<RequiresClause>().SelectMany(r => ExpressionChecker.ProvedPresent(r.Condition)).ToList();
+            var absentAssigned = new HashSet<string>(StringComparer.Ordinal);
+            IEnumerable<string> Covered() => allRequires.Where(n => !absentAssigned.Contains(n));
+            var runAfterAssignments = new List<CommandStmt>();
             foreach (var stmt in cmd.Body)
             {
                 switch (stmt)
                 {
                     case RequiresClause req:
-                        checker.Check(req.Condition, scope);
-                        checker.CheckCondition(req.Condition, scope);
+                        checker.CheckPresuming(requiresSoFar, () =>
+                        {
+                            checker.Check(req.Condition, scope);
+                            checker.CheckCondition(req.Condition, scope);
+                        });
+                        requiresSoFar.AddRange(ExpressionChecker.ProvedPresent(req.Condition));
+                        break;
+
+                    case EmitClause or PublishClause or ResultClause:
+                        // Every target's generated code raises events and returns the result after every
+                        // assignment, so they are checked after them (P29, and #1840's narrowing). This
+                        // holds for the older rules too (NarrowingMode.Legacy): the order is the same on
+                        // every target, so it never decides a KOI1708 refusal.
+                        runAfterAssignments.Add(stmt);
                         break;
 
                     case Transition tr:
@@ -156,13 +181,21 @@ internal static class EntityBehaviorValidator
                                 diagnostics.Add(GuardUnderLetDiagnostic(tr.Field, buried));
                             }
 
-                            if (tr.GetCondition() is { } condition)
+                            checker.CheckPresuming(Covered(), () =>
                             {
-                                checker.CheckAssignmentCondition(condition, tr.Field, scope);
-                            }
+                                if (tr.GetCondition() is { } condition)
+                                {
+                                    checker.CheckAssignmentCondition(condition, tr.Field, scope);
+                                }
 
-                            checker.CheckTransitionValue(tr.Value, target.Type, tr.Field, scope);
+                                checker.CheckTransitionValue(tr.Value, target.Type, tr.Field, scope);
+                            });
                             CheckTransitionReachable(entity, tr, target, index, resolver, diagnostics);
+                            if (!parameterNames.Contains(tr.Field)
+                                && checker.EffectiveType(tr.GetAssigned(), scope) is not { IsOptional: false })
+                            {
+                                absentAssigned.Add(tr.Field);
+                            }
 
                             // Narrowing (#1840): a valid transition writing a non-optional value into an
                             // optional member makes a BARE read of that member in a later emit/publish
@@ -188,6 +221,18 @@ internal static class EntityBehaviorValidator
                         }
                         break;
 
+                }
+            }
+
+            foreach (var stmt in runAfterAssignments)
+            {
+                CheckAfterAssignments(stmt);
+            }
+
+            void CheckAfterAssignments(CommandStmt stmt)
+            {
+                switch (stmt)
+                {
                     case EmitClause emit:
                         if (!emitAllowed)
                         {
@@ -196,7 +241,8 @@ internal static class EntityBehaviorValidator
                                 emit.Span));
                         }
 
-                        ValidateEmit(emit, resolver.Context, index, checker, scope, diagnostics, narrowed);
+                        checker.CheckPresuming(Covered(), () =>
+                            ValidateEmit(emit, resolver.Context, index, checker, scope, diagnostics, narrowed));
                         break;
 
                     // R19 — `publish` leaves the context, so it is the aggregate ROOT's prerogative:
@@ -212,7 +258,8 @@ internal static class EntityBehaviorValidator
                                 published.Span));
                         }
 
-                        ValidatePublish(published, resolver.Context, index, checker, scope, diagnostics, narrowed);
+                        checker.CheckPresuming(Covered(), () =>
+                            ValidatePublish(published, resolver.Context, index, checker, scope, diagnostics, narrowed));
                         break;
 
                     case ResultClause res:
@@ -220,7 +267,7 @@ internal static class EntityBehaviorValidator
                         // return type; its value must be assignable to that type.
                         if (cmd.ReturnType is { } rt)
                         {
-                            checker.CheckCommandResult(res.Value, rt, cmd.Name, scope);
+                            checker.CheckPresuming(Covered(), () => checker.CheckCommandResult(res.Value, rt, cmd.Name, scope));
                         }
                         else
                         {
@@ -396,13 +443,22 @@ internal static class EntityBehaviorValidator
             }
 
             var initialized = new HashSet<string>(StringComparer.Ordinal);
+
+            // P29: a factory's `requires` run first, in source order, and prove names present for the later
+            // `requires` and for every initialization and emit, which read the factory's parameters.
+            var factoryRequiresSoFar = new List<string>();
+            var factoryRequires = factory.Body.OfType<RequiresClause>().SelectMany(r => ExpressionChecker.ProvedPresent(r.Condition)).ToList();
             foreach (var stmt in factory.Body)
             {
                 switch (stmt)
                 {
                     case RequiresClause req:
-                        checker.Check(req.Condition, scope);
-                        checker.CheckCondition(req.Condition, scope);
+                        checker.CheckPresuming(factoryRequiresSoFar, () =>
+                        {
+                            checker.Check(req.Condition, scope);
+                            checker.CheckCondition(req.Condition, scope);
+                        });
+                        factoryRequiresSoFar.AddRange(ExpressionChecker.ProvedPresent(req.Condition));
                         break;
 
                     case Initialization init:
@@ -430,7 +486,8 @@ internal static class EntityBehaviorValidator
                             }
                             else
                             {
-                                checker.CheckInitializationValue(init.Value, target.Type, init.Field, scope);
+                                checker.CheckPresuming(factoryRequires, () =>
+                                    checker.CheckInitializationValue(init.Value, target.Type, init.Field, scope));
                             }
                         }
                         break;
@@ -443,7 +500,8 @@ internal static class EntityBehaviorValidator
                                 emit.Span));
                         }
 
-                        ValidateEmit(emit, resolver.Context, index, checker, scope, diagnostics);
+                        checker.CheckPresuming(factoryRequires, () =>
+                            ValidateEmit(emit, resolver.Context, index, checker, scope, diagnostics));
                         break;
                 }
             }
