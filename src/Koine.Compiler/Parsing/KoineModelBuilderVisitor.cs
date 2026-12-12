@@ -62,6 +62,7 @@ public sealed class KoineModelBuilderVisitor : KoineParserBaseVisitor<object?>
 
     private ContextNode BuildContext(KoineParser.ContextDeclContext ctx)
     {
+        _unreadableAnnotations = [];
         var types = new List<TypeDecl>();
         var specs = new List<SpecDecl>();
         var services = new List<ServiceDecl>();
@@ -124,10 +125,21 @@ public sealed class KoineModelBuilderVisitor : KoineParserBaseVisitor<object?>
         }
 
         // `int.TryParse`, not `Parse`: an absurd literal (e.g. `version 99999999999999999999`,
-        // syntactically a valid IntLiteral) must not crash the compiler — treat it as unstamped.
-        var version = ctx.IntLiteral() is { } v && int.TryParse(v.GetText(), out var parsed)
-            ? parsed
-            : (int?)null;
+        // syntactically a valid IntLiteral) must not crash the compiler. It is treated as unstamped and
+        // recorded, so the validator reports it (KOI1502, P27 D9) rather than dropping it in silence.
+        int? version = null;
+        if (ctx.IntLiteral() is { } v)
+        {
+            if (int.TryParse(v.GetText(), out var parsed))
+            {
+                version = parsed;
+            }
+            else
+            {
+                _unreadableAnnotations.Add(new UnreadableAnnotation(SpanOf(v),
+                    $"the context version '{v.GetText()}' is too large; a version is a whole number up to 2147483647"));
+            }
+        }
 
         return new ContextNode(
             NameOf(ctx.Identifier()), types, specs, services, policies, imports, moduleNames, publishes, subscribes)
@@ -139,9 +151,16 @@ public sealed class KoineModelBuilderVisitor : KoineParserBaseVisitor<object?>
             TrailingTrivia = TrailingTriviaFor(ctx),
             Version = version,
             Errors = HarvestErrors(ctx),
-            RoundingPoints = roundingPoints
+            RoundingPoints = roundingPoints,
+            UnreadableAnnotations = _unreadableAnnotations
         };
     }
+
+    /// <summary>
+    /// The version and evolution annotations of the context being built that could not be read
+    /// (P27, D9). Reset by <see cref="BuildContext"/>; every annotation is read while its context is built.
+    /// </summary>
+    private List<UnreadableAnnotation> _unreadableAnnotations = [];
 
     /// <summary>
     /// Walks the ANTLR error-recovery subtree under a context and surfaces every recovery point
@@ -209,13 +228,32 @@ public sealed class KoineModelBuilderVisitor : KoineParserBaseVisitor<object?>
         for (var i = 0; i < annotations.Count; i++)
         {
             KoineParser.AnnotationContext a = annotations[i];
+            // An annotation whose argument cannot be read is recorded for the validator (KOI1502, P27 D9)
+            // rather than dropped: the model would otherwise say something Koine does not honour.
             switch (a.Identifier().GetText())
             {
-                case "since" when a.IntLiteral() is { } iv && int.TryParse(iv.GetText(), out var sv):
-                    since = sv;
+                case "since" when a.IntLiteral() is { } iv:
+                    if (int.TryParse(iv.GetText(), out var sv))
+                    {
+                        since = sv;
+                    }
+                    else
+                    {
+                        _unreadableAnnotations.Add(new UnreadableAnnotation(SpanOf(iv),
+                            $"@since({iv.GetText()}) is too large; a version is a whole number up to 2147483647"));
+                    }
+
                     break;
-                case "deprecated" when a.StringLiteral() is { } sv:
-                    deprecated = UnescapeString(StripQuotes(sv.GetText()));
+                case "since":
+                    _unreadableAnnotations.Add(new UnreadableAnnotation(SpanOf(a),
+                        "@since takes one whole number, the version the declaration first appeared in, as in @since(2)"));
+                    break;
+                case "deprecated" when a.StringLiteral() is { } reason:
+                    deprecated = UnescapeString(StripQuotes(reason.GetText()));
+                    break;
+                case "deprecated":
+                    _unreadableAnnotations.Add(new UnreadableAnnotation(SpanOf(a),
+                        "@deprecated takes one string, the reason, as in @deprecated(\"use code instead\")"));
                     break;
             }
         }

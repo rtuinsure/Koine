@@ -193,7 +193,11 @@ service operations.
 - A condition (`requires`, `invariant`, `if`, `when`, `&&`, `||`, `!`, `all`/`any`/`none`) must be a plain
   `Bool`. A `Bool?` never is, even after `isPresent`: write `x == true`, `x != false` or `x ?? false`
   (`KOI0228`).
-- An identity (`CustomerId`) has one member, `value`; `customer.name` is `KOI0202`.
+- An identity (`CustomerId`) has one member, `value`; `customer.name` is `KOI0202`. A `natural(String)`
+  or `natural(Int)` key's `value` is a `String` or an `Int`. For the C# target a Guid or sequence key's
+  `value` may only be compared (`==`, `!=`) with another key's value of the same kind (`KOI1707`).
+- `version n` and `@since(n)` must fit 32 bits; `@since` takes one whole number and `@deprecated` one
+  string (`KOI1502`).
 - For the C# target an integer literal must fit 32 bits (`KOI1706`). A Decimal value can be written
   `3000000000.0`; an Int this large cannot be generated for C#.
 - Strings: `.length`, `.trim`, `.lower`, `.upper`, `.isBlank`, `.startsWith(...)`, `.endsWith(...)`, `.contains(...)`.

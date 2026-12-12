@@ -28,7 +28,7 @@ public sealed partial class CSharpEmitter : IEmitter
     /// 64 bits and keep accepting it.
     /// </summary>
     public IReadOnlySet<EmitConstruct> UnsupportedConstructs { get; } =
-        System.Collections.Frozen.FrozenSet.ToFrozenSet([EmitConstruct.WideIntegerLiteral]);
+        System.Collections.Frozen.FrozenSet.ToFrozenSet([EmitConstruct.WideIntegerLiteral, EmitConstruct.UntypedIdentityValue]);
 
     private const string Indent = "    ";
 
@@ -207,7 +207,6 @@ public sealed partial class CSharpEmitter : IEmitter
             Index: index,
             OperatorNeeds: OperatorNeedsAnalyzer.BuildValueObjectOperatorNeeds(model, index),
             ContextNames: model.Contexts.Select(c => c.Name).ToList(),
-            IdStrategies: BuildIdentityStrategies(model),
             Options: _options,
             Semantic: sema);
 
@@ -327,11 +326,13 @@ public sealed partial class CSharpEmitter : IEmitter
 
             // Emit any ID value objects that are referenced but NOT owned by an
             // entity (e.g. ProductId). Honor the owning entity's strategy when one is
-            // known (a cross-context reference), else default to Guid.
+            // known (a cross-context reference), else default to Guid. The owner is the one this
+            // context sees: the context it imports the key from, else the first that declares it,
+            // as the checker resolves it (P27), so the key's `value` has the type the checker gave it.
             foreach (var idName in OrderedUnownedIds(ctx, index, idOwnership))
             {
-                (IdentityStrategy strategy, var backing) = emit.IdStrategies.TryGetValue(idName, out (IdentityStrategy Strategy, string? Backing) s)
-                    ? s : (IdentityStrategy.Guid, null);
+                (IdentityStrategy strategy, var backing) = index.EntityDeclaringIdentityVisibleFrom(ctx.Name, idName) is { } owner
+                    ? (owner.IdStrategy, owner.IdBackingType) : (IdentityStrategy.Guid, null);
                 files.Add(EmitIdValueObject(emit, idName, ctx.Name, strategy, backing));
             }
 

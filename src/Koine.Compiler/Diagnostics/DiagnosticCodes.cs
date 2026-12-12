@@ -250,6 +250,7 @@ public static class DiagnosticCodes
 
     // ---- Model versioning & evolution (KOI1500–1599) ----------------------
     public const string AnnotationVersionAboveContext = "KOI1501";
+    public const string UnreadableEvolutionAnnotation = "KOI1502";
     public const string PublishedTypeRemoved = "KOI1510";
     public const string PublishedFieldRemoved = "KOI1511";
     public const string PublishedFieldTypeChanged = "KOI1512";
@@ -278,6 +279,7 @@ public static class DiagnosticCodes
     public const string NumericOperationUnsupportedByTarget = "KOI1704";
     public const string OperationCallUnsupportedByTarget = "KOI1705";
     public const string IntegerLiteralUnsupportedByTarget = "KOI1706";
+    public const string IdentityValueUnsupportedByTarget = "KOI1707";
 
     /// <summary>
     /// A use case the target could implement is left unbound while the build emits the application
@@ -520,6 +522,7 @@ public static class DiagnosticCodes
 
             // ---- Model versioning & evolution --------------------------------
             [AnnotationVersionAboveContext] = D(AnnotationVersionAboveContext, "A @since annotation names a version higher than the context's declared version.", DiagnosticCategory.Versioning, DiagnosticSeverity.Warning),
+            [UnreadableEvolutionAnnotation] = D(UnreadableEvolutionAnnotation, "A context version or a @since/@deprecated annotation cannot be read: a number too large for a 32-bit integer, or an argument of the wrong kind. Koine would otherwise ignore it.", DiagnosticCategory.Versioning, DiagnosticSeverity.Error),
             [PublishedTypeRemoved] = D(PublishedTypeRemoved, "A published type (integration event, shared-kernel, or open-host) present in the baseline was removed.", DiagnosticCategory.Versioning, DiagnosticSeverity.Error),
             [PublishedFieldRemoved] = D(PublishedFieldRemoved, "A field of a published type present in the baseline was removed.", DiagnosticCategory.Versioning, DiagnosticSeverity.Error),
             [PublishedFieldTypeChanged] = D(PublishedFieldTypeChanged, "A published field's type changed incompatibly from the baseline.", DiagnosticCategory.Versioning, DiagnosticSeverity.Error),
@@ -544,6 +547,7 @@ public static class DiagnosticCodes
             [ConditionalAssignmentUnsupportedByTarget] = D(ConditionalAssignmentUnsupportedByTarget, "The model assigns a field conditionally ('field -> value when condition') and the chosen target does not implement conditional assignment. Unlike a construct that is left out (KOI1701), the assignment would be emitted unconditionally, so the build is refused, and the refusal cannot be suppressed or lowered. Write 'field -> if condition then value else field' (not for a field a 'states' block governs: that value is not checked against the state machine), or build a target that implements it.", DiagnosticCategory.Targets, DiagnosticSeverity.Error),
             [OperationCallUnsupportedByTarget] = D(OperationCallUnsupportedByTarget, "The model calls a domain-service operation from an expression and the chosen target does not implement the call yet. An expression cannot be left out of the generated code, so the build stops; see the target feature matrix.", DiagnosticCategory.Targets, DiagnosticSeverity.Error),
             [IntegerLiteralUnsupportedByTarget] = D(IntegerLiteralUnsupportedByTarget, "The model writes an integer literal outside the 32-bit range (-2147483648 to 2147483647) and the chosen target writes Int as a 32-bit integer, so the literal has no correct spelling there. A Decimal value can be written as a Decimal literal ('3000000000.0'); an Int value this large cannot be generated for the target. The refusal cannot be suppressed; see the target feature matrix.", DiagnosticCategory.Targets, DiagnosticSeverity.Error),
+            [IdentityValueUnsupportedByTarget] = D(IdentityValueUnsupportedByTarget, "The model reads the value of a Guid or sequence identity other than by comparing it with another key's value of the same kind. Koine has no Guid or 64-bit integer type yet, and the chosen target cannot write the read where it stands (C# would pass a Guid or a long where the model expects another type). The refusal cannot be suppressed; see the target feature matrix.", DiagnosticCategory.Targets, DiagnosticSeverity.Error),
             [NumericOperationUnsupportedByTarget] = D(NumericOperationUnsupportedByTarget, "The model uses a numeric operation on a single value (abs, min, max, clamp or round) and the chosen target does not implement it yet. An expression cannot be left out of the generated code, so the build stops; see the target feature matrix.", DiagnosticCategory.Targets, DiagnosticSeverity.Error),
             [ConstructUnsupportedByTarget] = D(ConstructUnsupportedByTarget, "The model uses a construct (or the build requests an option) that the chosen target cannot emit yet, so it is left out of the generated code; promote it to an error with --strict-target or diagnostics.KOI1701 = error.", DiagnosticCategory.Targets, DiagnosticSeverity.Warning),
             [UnboundUseCaseNeedsHandler] = D(UnboundUseCaseNeedsHandler, "A use case is not bound to an aggregate behavior while the build emits the application layer for a target that implements bindings, so the generated application service delegates it to a handler that is not generated; write that handler (and, unless the build uses MediatR, which finds it by scanning, name it where the application layer is registered), or bind the use case. Set diagnostics.KOI1702 = none once the handler exists.", DiagnosticCategory.Targets, DiagnosticSeverity.Warning),

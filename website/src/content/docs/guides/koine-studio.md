@@ -207,6 +207,10 @@ failure. Those four are precisely what executed mode adds — and so is a fifth:
 (see [Following a policy across aggregates](#following-a-policy-across-aggregates)). Interpreted mode
 still exercises *one* aggregate in isolation.
 
+Executed mode checks the model as `koine build --target csharp` does before it generates anything. A
+model the C# build refuses, such as one with an `Int` literal that does not fit 32 bits (`KOI1706`), is
+not run: the scenario fails and lists each error with its file, line and column.
+
 ### Turning it on
 
 On the **desktop** edition the scenario panel shows a checkbox — **"Execute generated code (high

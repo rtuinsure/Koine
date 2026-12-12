@@ -107,10 +107,13 @@ public class IdentityAndLiteralDefectTests
     [InlineData("      command poke() {\n        requires id.value != customer.value \"distinct\"\n        count -> 1\n      }")]
     public void An_identity_s_value_is_still_readable(string member)
     {
+        // `value` is not a member read D4 refuses. Both reads here are of Guid keys (`seq: TicketId` is
+        // declared by no entity, so it is a Guid key), which C# compares; since P27 (D8) the C# is
+        // compiled, not only validated.
         CompileResult result = Compile(Sales(member));
 
         Errors(result, DiagnosticCodes.UnknownMember).ShouldBeEmpty();
-        result.Success.ShouldBeTrue(string.Join("\n", result.Diagnostics));
+        ShouldCompile(result);
     }
 
     [Fact]
@@ -438,10 +441,61 @@ public class IdentityAndLiteralDefectTests
         parameters.Single(p => p.Name == "lower").DefaultValue.ShouldBe(int.MinValue);
     }
 
+    [Theory]
+    // A `states` guard no transition writes is never in the C#, so its literal is not refused (P27).
+    [InlineData("", 0)]
+    [InlineData("      command park() {\n        status -> Parked\n      }", 0)]
+    [InlineData("      command open() {\n        status -> Open\n      }", 1)]
+    public void A_wide_literal_in_a_states_guard_is_refused_only_when_a_transition_writes_it(string command, int refusals)
+    {
+        string source = string.Join("\n",
+            "context Sales {",
+            "  enum Status { Draft, Open, Parked }",
+            "  aggregate Orders root Order {",
+            "    entity Order identified by OrderId {",
+            "      d: Decimal",
+            "      status: Status",
+            "      states status {",
+            "        Draft -> Open when d > 3000000000",
+            "        Draft -> Parked",
+            "        Open",
+            "        Parked",
+            "      }",
+            command,
+            "    }",
+            "  }",
+            "}",
+            "");
+        CompileResult result = Compile(source);
+
+        if (refusals == 0)
+        {
+            ShouldCompile(result);
+        }
+        else
+        {
+            Refusals(result).Count.ShouldBe(refusals, string.Join("\n", result.Diagnostics));
+        }
+    }
+
     [Fact]
     public void A_context_version_is_not_an_expression_literal()
     {
+        // The version is reported as unreadable (KOI1502, P27 D9), never as a C# literal refusal. That
+        // error stops the build before the target check runs, so the check's input is asserted: the
+        // checker notes no wide literal for the version.
         var source = "context Ledger version 99999999999999999999 {\n  value Amount {\n    v: Int\n  }\n}\n";
-        Refusals(Compile(source)).ShouldBeEmpty();
+        CompileResult result = Compile(source);
+        var compilation = KoineCompilation.Create([new SourceFile("m.koi", source)]);
+        new KoineCompiler().DiagnoseWorkspace(compilation);
+
+        compilation.SemanticModel.Index.WideIntegerLiterals.ShouldBeEmpty();
+        Errors(result, DiagnosticCodes.UnreadableEvolutionAnnotation).ShouldHaveSingleItem();
+
+        // The control: the same harness notes a wide literal in a member.
+        var control = KoineCompilation.Create([new SourceFile(
+            "m.koi", "context Ledger version 1 {\n  value Amount {\n    v: Int = 99999999999\n  }\n}\n")]);
+        new KoineCompiler().DiagnoseWorkspace(control);
+        control.SemanticModel.Index.WideIntegerLiterals.ShouldHaveSingleItem();
     }
 }

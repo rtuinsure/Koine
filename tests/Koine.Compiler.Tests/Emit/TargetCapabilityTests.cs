@@ -30,6 +30,7 @@ public class TargetCapabilityTests
         ["T24"] = [EmitConstruct.NumericOperation],
         ["T25"] = [EmitConstruct.OperationCall],
         ["T26"] = [EmitConstruct.WideIntegerLiteral],
+        ["T27"] = [EmitConstruct.UntypedIdentityValue],
         ["A02"] = [EmitConstruct.UseCase],
         ["A05"] = [EmitConstruct.Policy],
         ["A08"] = [EmitConstruct.Subscriber],
@@ -57,7 +58,7 @@ public class TargetCapabilityTests
     /// ADR 0037) instead of the <c>KOI1701</c> notice the two lists above are about.
     /// </summary>
     private static readonly EmitConstruct[] RefusedConstructs =
-        [EmitConstruct.ConditionalAssignment, EmitConstruct.NumericOperation, EmitConstruct.OperationCall, EmitConstruct.WideIntegerLiteral];
+        [EmitConstruct.ConditionalAssignment, EmitConstruct.NumericOperation, EmitConstruct.OperationCall, EmitConstruct.WideIntegerLiteral, EmitConstruct.UntypedIdentityValue];
 
     /// <summary>
     /// The model constructs the pizzeria template uses: all of them but a use-case binding, which the

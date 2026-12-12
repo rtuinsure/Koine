@@ -26,10 +26,6 @@ namespace Koine.Compiler;
 /// All context (namespace) names in the model. Every type in a context shares the single
 /// namespace &lt;Context&gt;; aggregates are boundaries, not namespaces.
 /// </param>
-/// <param name="IdStrategies">
-/// ID type name -> its declared identity strategy (R11.1). An ID referenced but not owned
-/// by any entity (e.g. a foreign-context *Id) defaults to Guid.
-/// </param>
 /// <param name="Options">
 /// The configured C# emitter options (R16.1): namespace remapping, Instant handling. Empty
 /// (no remapping) by default, so an unconfigured emit is byte-identical to the historical output.
@@ -43,7 +39,6 @@ internal sealed record EmitContext(
     ModelIndex Index,
     IReadOnlyDictionary<string, OperatorNeedsAnalyzer.ValueObjectOperatorNeeds> OperatorNeeds,
     IReadOnlyList<string> ContextNames,
-    IReadOnlyDictionary<string, (IdentityStrategy Strategy, string? Backing)> IdStrategies,
     CSharpEmitterOptions Options,
     SemanticModel Semantic)
 {

@@ -420,6 +420,7 @@ public sealed class KoineCompilation
                     Publishes = existing.Publishes.Concat(ctx.Publishes).ToList(),
                     Subscribes = existing.Subscribes.Concat(ctx.Subscribes).ToList(),
                     RoundingPoints = existing.RoundingPoints.Concat(ctx.RoundingPoints).ToList(),
+                    UnreadableAnnotations = existing.UnreadableAnnotations.Concat(ctx.UnreadableAnnotations).ToList(),
                     Doc = existing.Doc ?? ctx.Doc,
                     Version = existing.Version ?? ctx.Version
                 };

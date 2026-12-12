@@ -393,6 +393,14 @@ public sealed class TypeResolver
                 return KoineType.From(mt, Index);
             }
 
+            // A natural key's `value` is the key itself: a String or an Int (P27, D8). A Guid or a sequence
+            // key has no Koine type yet, so its `value` stays untyped; the checker notes it and a target
+            // that cannot write it refuses it.
+            if (op == "value" && NaturalKeyType(target) is { } key)
+            {
+                return key;
+            }
+
             if (op == "length")
             {
                 return Int;
@@ -432,6 +440,32 @@ public sealed class TypeResolver
             }
 
             return ErrorType.Instance;
+        }
+
+        /// <summary>
+        /// The type of a natural key's <c>value</c> when <paramref name="target"/> is a generated identity
+        /// declared <c>as natural(String)</c> or <c>as natural(Int)</c>; otherwise <c>null</c>.
+        /// </summary>
+        private KoineType? NaturalKeyType(KoineType target)
+        {
+            if (target.IsError || target.Name is null)
+            {
+                return null;
+            }
+
+            var context = target.Qualifier ?? _owner.Context;
+            if (Index.Classify(context, target.Name) != TypeKind.IdValueObject
+                || Index.EntityDeclaringIdentityVisibleFrom(context, target.Name) is not { IdStrategy: IdentityStrategy.Natural } keyed)
+            {
+                return null;
+            }
+
+            return keyed.IdBackingType switch
+            {
+                "Int" => Int,
+                "String" => String,
+                _ => null,
+            };
         }
 
         protected override KoineType VisitCall(CallExpr n)

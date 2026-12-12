@@ -56,7 +56,8 @@ public class R15VersioningTests
     [Fact]
     public void An_oversized_version_or_since_literal_does_not_crash_the_compiler()
     {
-        // `[0-9]+` admits literals far beyond int range; parsing must degrade, not throw.
+        // `[0-9]+` admits literals far beyond int range; parsing must not throw. Since P27 (D9) each
+        // one is reported (KOI1502) rather than dropped in silence.
         Diagnose("""
             context Sales version 99999999999999999999 {
               value Money {
@@ -64,7 +65,7 @@ public class R15VersioningTests
                 @since(88888888888888888888) bonus: Decimal
               }
             }
-            """).ShouldBeEmpty();
+            """).Select(d => d.Code).ShouldBe([DiagnosticCodes.UnreadableEvolutionAnnotation, DiagnosticCodes.UnreadableEvolutionAnnotation], ignoreOrder: true);
     }
 
     // ---- C# emission: [Obsolete] -------------------------------------------

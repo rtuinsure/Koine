@@ -95,6 +95,12 @@ are different keywords; the lexer never confuses them.
 
 ### 18.3.2 `@since` ceiling check (KOI1501)
 
+A version Koine cannot read is an error, `KOI1502`, rather than an annotation that is quietly
+ignored: a `version` or `@since` number above 2147483647, an `@since` without exactly one whole
+number (`@since("4")`, a bare `@since`), and a `@deprecated` without exactly one string
+(`@deprecated(7)`, a bare `@deprecated`). On a command or a factory, where `@since` and
+`@deprecated` are not allowed at all, only `KOI1214` is reported.
+
 `@since(n)` records the context version in which a declaration first appeared. It may prefix
 a field name or the declaration keyword for a whole type.
 

@@ -1,6 +1,8 @@
 using System.Text;
 using Koine.Compiler.Ast;
+using Koine.Compiler;
 using Koine.Compiler.Diagnostics;
+using Koine.Compiler.Emit;
 using Koine.Compiler.Services;
 using Koine.Execution;
 using Spectre.Console.Cli;
@@ -42,7 +44,7 @@ internal sealed class ScenarioExecCommand : Command<ScenarioExecCommand.Settings
     }
 
     /// <summary>Runs the request and shapes the outcome. Never throws — the host is waiting on a tree.</summary>
-    private static IReadOnlyDictionary<string, object?> RunScenario(string request)
+    internal static IReadOnlyDictionary<string, object?> RunScenario(string request)
     {
         ScenarioExecRequest parsed;
         try
@@ -56,11 +58,20 @@ internal sealed class ScenarioExecCommand : Command<ScenarioExecCommand.Settings
 
         try
         {
-            var (model, diagnostics) = new KoineCompiler().Parse(parsed.Sources);
-            if (model is null || diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
+            // The scenario runs the model's C#, so the model is checked as `koine build --target csharp`
+            // checks it: syntax, semantics and the C# target's refusals (P27, D10). Parsing alone let a
+            // model the build refuses reach the C# compiler, and its errors were then reported as an
+            // emitter bug. The target check reads what semantic validation noted, so both must run. The
+            // check emits nothing: the executor emits the model itself, once.
+            var compilation = KoineCompilation.Create(parsed.Sources);
+            var errors = new KoineCompiler()
+                .Check(compilation, new CSharpEmitter(), DiagnosticFilterOptions.None, EmitterOptions.Empty)
+                .Where(d => d.Severity == DiagnosticSeverity.Error)
+                .ToList();
+            if (compilation.Model is not { } model || errors.Count > 0)
             {
-                return Failed(parsed.Target, parsed.Operation,
-                    "The model has errors; fix them before running a scenario.");
+                return ScenarioService.Error(parsed.Target, parsed.Operation,
+                    ModelErrorsNotes(parsed.Operation, errors), ScenarioService.ExecutedMode);
             }
 
             IReadOnlyDictionary<string, string> sourcesByFile =
@@ -82,6 +93,17 @@ internal sealed class ScenarioExecCommand : Command<ScenarioExecCommand.Settings
             return Failed(parsed.Target, parsed.Operation, $"The scenario could not be run: {ex.Message}");
         }
     }
+
+    /// <summary>
+    /// The notes for a model the C# build refuses: a first note saying the operation was not run, then
+    /// one note per error, each with its file, position and code, so the scenario says what to fix
+    /// rather than that something failed.
+    /// </summary>
+    private static IReadOnlyList<string> ModelErrorsNotes(string operation, IReadOnlyList<Diagnostic> errors) =>
+        [
+            $"The model has errors, so '{operation}' was not run.",
+            .. errors.Select(e => (e.File is { } file ? $"{file}:" : "") + e),
+        ];
 
     /// <summary>A not-ok tree from this process. Everything the child answers is EXECUTED-mode — that is
     /// the only engine it runs — including the failures, so the caller is never told an answer was
