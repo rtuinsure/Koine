@@ -263,6 +263,9 @@ An entity that another entity of the aggregate holds in a `List` is a **child en
 states, rules and commands, but it is loaded, saved and versioned with the root only, and its commands run
 only through the entity that holds it. A child may hold children in its turn, to any depth.
 
+An aggregate has child entities once one of its entities uses a statement below. Until then a `List` of
+entities is only a list: none of the rules of this section apply to it, and it is generated as any other field.
+
 ```koine
 aggregate Subscriptions root Subscription versioned {
   repository {
@@ -332,6 +335,7 @@ parameter is optional may be left out.
 | A command that changes children states its `requires`, then its changes, then `emit`, `publish` and `result`. | KOI1810 |
 | `withId` is given one id, of the child's own type, that is never absent. | KOI1811 |
 | A finder's parameter names one child's field at most ([§14.3.2](/Koine/reference/repositories-concurrency/#1432-finder-validation-rules)). | KOI1812 |
+| The aggregate is `versioned`. Without a version, two saves that each change a different child both succeed, which can break a rule they share. A warning: another layer may keep a version of its own. | KOI1813 |
 
 A child cannot `emit` (KOI0604) or `publish` (KOI1422). The root's command does, after the change.
 
@@ -362,7 +366,10 @@ A child's commands are `internal`, and their first parameter is a key that only 
 can make. Other assemblies do not see them. Code in the same assembly cannot get a key, and `null` is
 refused, so a command runs through the root or not at all.
 
-With the infrastructure layer, the children are owned types, keyed by their ids, in tables of their own.
+With the infrastructure layer, the children are owned types in tables of their own. A child with a `guid` id is
+keyed by it. One with a `natural` or `sequence` id is keyed by its owner and its id, so each order can have a
+line 1. The column that refers to the owner is `<Owner>Id`, or `Owner<Owner>Id` where the child has a field of
+that name itself.
 They load and save with the root and are removed with it, and a save writes the rows that changed. A change
 to any of them moves the `Version` of a `versioned` root. A database keeps no order for them: what depends
 on one must be a field of the child.
@@ -372,9 +379,13 @@ children:
 
 - **Each keeps its own copy of a value object it is given** (the generated `ValueCopies`). EF Core stores a value
   as part of the one entity that holds it, so a value taken from one child and given to another would
-  otherwise be taken away from the first.
+  otherwise be taken away from the first. The other roots of the context do the same, as one of them may be
+  given a child's value.
 - **A list, set or map of primitives, enums or ids is one JSON column.** A set or map of value objects has no
   mapping, and EF Core refuses to build the model.
+
+[§14.3.4](/Koine/reference/repositories-concurrency/#1434-aggregates-with-child-entities) says how such an aggregate is
+read and saved.
 
 ## 7.7 Example
 

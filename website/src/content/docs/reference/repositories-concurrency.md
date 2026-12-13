@@ -191,13 +191,33 @@ has no prior version to conflict with.
 
 With [child entities](/Koine/reference/aggregates/#76-child-entities), the generated `DbContext` moves the root's
 `Version` on with every save that changes any row of the aggregate, so two saves that each change a different child
-of one root cannot both succeed.
+of one root cannot both succeed. An aggregate that changes its children and is not `versioned` is warned about (KOI1813).
 
 :::caution
 The synthetic `Version` member is reserved. A root member literally named `version` in a versioned
 aggregate is rejected (`ReservedVersionMember`) — it would clash with the generated property. A
 non-versioned aggregate emits no `Version` property and no `ConcurrencyConflictException` file.
 :::
+
+### 14.3.4 Aggregates with child entities
+
+**Reading.** An aggregate is read whole. One SQL query gives a row for every combination of the items of lists
+that are side by side: three lists of 100 make a million rows. So the repository of a `versioned` root with such
+lists reads each list with a query of its own (`AsSplitQuery`). Another save can come between those queries. The
+root, with its version, is read first, so saving a change made to such a mixture is refused as a conflict. Code
+that only reads, and may not see a mixture, reads in a transaction with snapshot isolation.
+
+A root that is not `versioned` has nothing to refuse such a save by, so it is read with one query. If its lists are
+long, make it `versioned`, or choose split queries yourself, for the whole `DbContext`, when something else tells
+you of a save in between:
+
+```csharp
+options.UseSqlServer(connection, sql => sql.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery));
+```
+
+**Saving.** Load a root, change it and save it with one `DbContext`. The rows of a list of value objects have keys
+that only the `DbContext` that read them knows, so EF Core cannot update such a root from another one: the save
+throws an `InvalidOperationException` that names the key. This is so with or without child entities.
 
 ## 14.4 Translation to C#
 

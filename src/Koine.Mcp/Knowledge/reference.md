@@ -271,6 +271,7 @@ command start(term: TermId) {
 - Arguments are named. Only one whose parameter is optional may be left out.
 - Write `requires` first, then the changes, then `emit`/`publish`/`result`. Only the root emits or publishes.
 - A child is in one list only. Refer to it from anywhere else by its id.
+- Declare the aggregate `versioned`; without it two saves of different children can break a shared rule (warning KOI1813).
 
 <!-- topic: event -->
 ## Domain events (`event`) 

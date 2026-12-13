@@ -18,6 +18,28 @@ The branch `feat/child-entities` is built on it, and is not in any package yet:
 |---|---|
 | `fix: keep the condition of every when, or refuse the model` | The rest of `fix/nested-when-guard`: the generated C# keeps the condition wherever a `when` is written, and one that has nothing to say when its condition is false is refused (KOI0223). |
 | Child entities ([ADR 0035](adr/0035-child-entities-change-only-through-their-owner.md)) | `list.add(Child.create(...))` and `list.withId(id).command(...)`: a root owns entities with commands and states of their own, to any depth. C# and EF Core only. |
+| `fix(emit-ef): a field named as the owner's id is the model's own` | A field `<owner>Id` of a value object that an entity holds was taken by EF Core for the key to the owner, and overwritten. Its table gets a column more, `Owner<Owner>Id`. Applies without child entities too. |
+| `fix(emit-cs): check a transition again after what it reads has changed` | A state machine's check was left out when a `requires` said the same, even if an earlier statement of the command changed what both read. Applies without child entities too. |
+
+### Models that the branch newly refuses
+
+A model that uses neither `add` nor `withId` on a list of entities keeps compiling, to the same C# but for the two
+fixes above that say otherwise. The exceptions, whose C# was wrong or did not compile:
+
+- a `when` with nothing to say when its condition is false (KOI0223), or in a read model's field that is not
+  optional (KOI1204);
+- an event given a field that was set to a value and then, in the same command, to one that may be absent (KOI0602).
+
+Once an aggregate uses one of the two statements, all its lists of entities are lists of child entities. These shapes
+were accepted before and are refused in such an aggregate:
+
+| Code | Refused | Instead |
+|---|---|---|
+| KOI1805 | A policy that runs a nested entity's command, or an `@route` on one. | Run a command of the root. |
+| KOI1806 | An entity held, or referred to, in more than one place. | Refer to it by its id. |
+| KOI1807 | A list of entities that is optional. | Leave out the `?`. It starts empty. |
+| KOI1808 | A list of entities given a value by a default, a `create` or a `->`. | `list.add(...)` |
+| KOI1809 | A nested entity's `create` without the parameter `id`. | `create open(id: LineId, ...)` |
 
 ## Installing it
 
