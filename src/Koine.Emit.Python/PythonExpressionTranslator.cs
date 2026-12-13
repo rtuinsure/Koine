@@ -111,6 +111,10 @@ internal sealed class PythonExpressionTranslator
     private TypeScope EffectiveScope()
         => _locals.Overlay(_scope, _index);
 
+    /// <summary>Whether <paramref name="expr"/> is a non-optional Bool, with the locals in scope and the specs named alone.</summary>
+    private bool IsPlainBool(Expr expr) =>
+        _resolver.Infer(expr, EffectiveScope().WithSpecs(_specBodies.Keys, _index, _resolver.Context, _locals.IsLocal)) is { Name: "Bool", IsOptional: false };
+
     /// <summary>Translates an expression to a Python expression string (members render as <c>self.x</c>).</summary>
     public string Translate(Expr expr, string? expectedEnum = null) => Translate(expr, NameMode.Property, expectedEnum);
 
@@ -350,7 +354,7 @@ internal sealed class PythonExpressionTranslator
                 }
 
                 break;
-            case GuardExpr g when _resolver.Infer(g.Body, EffectiveScope()) is { Name: "Bool", IsOptional: false }:
+            case GuardExpr g when IsPlainBool(g.Body):
                 // A guard at the top of an invariant or a `requires` is written by the guard emitter. One
                 // below the top (on one side of `and`, inside a lambda, in a spec body) is a rule that
                 // must hold only when its condition does: `(not cond) or body`, as the C# target and the
@@ -362,8 +366,12 @@ internal sealed class PythonExpressionTranslator
                 sb.Append("))");
                 break;
             case GuardExpr g:
-                // A value guard: the `when` condition is applied where the value is used; emit the body only.
+                // A value guard, absent when its condition is false.
+                sb.Append('(');
                 Write(g.Body, sb);
+                sb.Append(" if ");
+                Write(g.Condition, sb);
+                sb.Append(" else None)");
                 break;
             case LetExpr let:
                 WriteLet(let, sb);

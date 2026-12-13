@@ -304,6 +304,16 @@ internal sealed class JavaExpressionTranslator
             case MatchExpr m:
                 WriteMatch(m, sb);
                 break;
+            case GuardExpr g when InferType(g.Body) is { } guarded && guarded is not { Name: "Bool", IsOptional: false }:
+                // A value guard, absent when its condition is false: an `Optional` whatever its body, which
+                // is not evaluated then. `empty` names its type, since a `.map` or `.orElse` may follow.
+                sb.Append('(');
+                WriteTopLevel(g.Condition, sb);
+                sb.Append(guarded.IsOptional ? " ? " : " ? java.util.Optional.of(");
+                WriteTopLevel(g.Body, sb);
+                sb.Append(guarded.IsOptional ? " : " : ") : ")
+                  .Append("java.util.Optional.<").Append(_typeMapper.MapBoxed(guarded with { IsOptional = false })).Append(">empty())");
+                break;
             case GuardExpr g:
                 // A bare guard translates to its body; the guard condition is emitted by the invariant emitter.
                 Write(g.Body, sb);

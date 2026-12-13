@@ -272,6 +272,9 @@ internal sealed class RustExpressionTranslator
                 WriteStrRef(m.Target, sb);
                 sb.Append(')');
                 break;
+            case GuardExpr g when IsValueGuard(g):
+                WriteOwnedOperand(g, sb);
+                break;
             case GuardExpr g:
                 Write(g.Body, sb, coerceTo);
                 break;
@@ -765,16 +768,37 @@ internal sealed class RustExpressionTranslator
             return;
         }
 
+        if (expr is GuardExpr valueGuard && IsValueGuard(valueGuard))
+        {
+            // A guarded value is absent when its condition is false, and the type resolver types it
+            // optional, so it is an `Option` here: every caller (a derived member's body, a `??` operand)
+            // reads it as one.
+            var condBuf = new StringBuilder();
+            Write(valueGuard.Condition, condBuf, null);
+            var optional = InferRenderedType(valueGuard.Body) is { IsOptional: true };
+            sb.Append("if ").Append(StripOuterParens(condBuf.ToString())).Append(optional ? " { " : " { Some(");
+            WriteOwnedOperand(valueGuard.Body, sb);
+            sb.Append(optional ? " } else { None }" : ") } else { None }");
+            return;
+        }
+
         if (expr is GuardExpr g)
         {
-            // `when` is a semantic-only disambiguation with no runtime Rust representation (mirrors
-            // Write's GuardExpr case) — the owned-value treatment belongs to the guarded body.
+            // A rule: the owned-value treatment belongs to the guarded body (mirrors Write's GuardExpr case).
             WriteOwnedOperand(g.Body, sb);
             return;
         }
 
         WriteOwnedLeaf(expr, sb);
     }
+
+    /// <summary>
+    /// Whether <paramref name="guard"/> guards a value (<c>half: Int? = qty when inStock</c>), which is
+    /// absent when the condition is false, and not a rule, whose body is a plain Bool. A body whose type
+    /// is not known is taken for a rule, as the checker and the scenario interpreter take it.
+    /// </summary>
+    private bool IsValueGuard(GuardExpr guard) =>
+        InferType(guard.Body) is { } type && type is not { Name: "Bool", IsOptional: false };
 
     /// <summary>
     /// Writes one conditional branch, individually widened to <c>Decimal</c> when its own inferred type

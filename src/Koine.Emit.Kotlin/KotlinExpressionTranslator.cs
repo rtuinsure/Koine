@@ -265,6 +265,14 @@ internal sealed class KotlinExpressionTranslator
             case MatchExpr m:
                 WriteMatch(m, sb);
                 break;
+            case GuardExpr g when InferType(g.Body) is { } guarded && guarded is not { Name: "Bool", IsOptional: false }:
+                // A value guard, absent when its condition is false.
+                sb.Append("(if (");
+                WriteTopLevel(g.Condition, sb);
+                sb.Append(") ");
+                Write(g.Body, sb);
+                sb.Append(" else null)");
+                break;
             case GuardExpr g:
                 // A bare guard translates to its body; the guard condition is emitted by the invariant emitter.
                 Write(g.Body, sb);

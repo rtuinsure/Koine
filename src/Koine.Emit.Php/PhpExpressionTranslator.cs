@@ -436,6 +436,14 @@ internal sealed class PhpExpressionTranslator
 
                 sb.Append(')');
                 break;
+            case GuardExpr g when _resolver.Infer(g.Body, EffectiveScope()) is { } guarded && guarded is not { Name: "Bool", IsOptional: false }:
+                // A value guard, absent when its condition is false.
+                sb.Append('(');
+                Write(g.Condition, sb);
+                sb.Append(" ? ");
+                Write(g.Body, sb);
+                sb.Append(" : null)");
+                break;
             case GuardExpr g:
                 // The `when` condition is applied at the invariant/emit level; emit the body only.
                 Write(g.Body, sb);
