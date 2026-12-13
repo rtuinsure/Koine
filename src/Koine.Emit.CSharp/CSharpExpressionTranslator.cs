@@ -100,6 +100,10 @@ internal sealed class CSharpExpressionTranslator
         {
             _localTypes[name] = type;
         }
+        else
+        {
+            _localTypes.Remove(name); // the type of an outer local it hides is not its own
+        }
     }
 
     /// <summary>Removes a previously-registered local.</summary>
@@ -1523,6 +1527,10 @@ internal sealed class CSharpExpressionTranslator
         if (element is not null)
         {
             _localTypes[lambda.Parameter] = element;
+        }
+        else
+        {
+            _localTypes.Remove(lambda.Parameter); // the type of an outer local it hides is not its own
         }
 
         var body = Render(lambda.Body, mode);

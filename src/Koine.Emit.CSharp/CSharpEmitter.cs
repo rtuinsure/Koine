@@ -1996,7 +1996,7 @@ public sealed partial class CSharpEmitter : IEmitter
         }).ToList();
         foreach (Param p in commandParams)
         {
-            translator.PushLocal(p.Name);
+            translator.PushLocal(p.Name, p.Type);
         }
 
         return conditions;

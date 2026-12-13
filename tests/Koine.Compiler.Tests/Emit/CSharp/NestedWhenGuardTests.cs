@@ -153,6 +153,85 @@ public class NestedWhenGuardTests
         Read("Settled").ShouldBe(settled);
     }
 
+    /// <summary>
+    /// The check a <c>states</c> rule puts before a transition is written without the command's parameters in
+    /// scope. They come back with their types, which what follows the transition is written from.
+    /// </summary>
+    private const string AfterATransition = """
+        context Work {
+          enum Stage { Open, Done }
+
+          value Cost {
+            amount: Int
+          }
+
+          spec Free on Cost = amount == 0
+
+          aggregate Jobs root Job {
+            entity Job identified by JobId {
+              stage:  Stage = Open
+              open:   Bool
+              ready:  Bool = false
+              sure:   Bool?
+              total:  Cost
+              free:   Bool = false
+              anyFree: Bool = false
+              twice:  Int = 0
+              states stage { Open -> Done  Done }
+
+              command go(p: Bool, costs: List<Cost>, cost: Cost, n: Int) {
+                stage   -> Done
+                ready   -> (p when open)
+                sure    -> (p when open)
+                total   -> costs.sum(c => c)
+                free    -> cost.Free()
+                anyFree -> costs.any(c => c.Free())
+                twice   -> (let m = n in m + m)
+              }
+            }
+          }
+        }
+        """;
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, true)] // the rule does not apply
+    public void A_parameter_keeps_its_type_after_a_transition_that_states_guard(bool open, bool p, bool expected)
+    {
+        var result = new KoineCompiler().Compile([new SourceFile("work.koi", AfterATransition)], new CSharpEmitter());
+        result.Success.ShouldBeTrue(string.Join("\n", result.Diagnostics));
+        var (asm, errors) = TestSupport.Compile(result.Files);
+        (asm is not null).ShouldBeTrue("generated C# failed to compile:\n" + string.Join("\n", errors));
+
+        Type jobType = asm!.GetType("Work.Job")!;
+        Type costType = asm.GetType("Work.Cost")!;
+        object Cost(int amount) => Activator.CreateInstance(costType, amount)!;
+        ConstructorInfo create = jobType.GetConstructors().Single();
+        var job = create.Invoke([.. create.GetParameters().Select(a => a.Name switch
+        {
+            "id" => Activator.CreateInstance(asm.GetType("Work.JobId")!, Guid.NewGuid()),
+            "open" => open,
+            "total" => Cost(1),
+            _ => Type.Missing,
+        })]);
+        var costs = (System.Collections.IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(costType))!;
+        costs.Add(Cost(0));
+        costs.Add(Cost(7));
+
+        jobType.GetMethod("Go")!.Invoke(job, [p, costs, Cost(0), 4]);
+
+        object? Read(string name) => jobType.GetProperty(name)!.GetValue(job);
+        Read("Stage")!.ToString().ShouldBe("Done");
+        Read("Ready").ShouldBe(expected);
+        Read("Sure").ShouldBe(expected);
+        Read("Total").ShouldBe(Cost(7));
+        Read("Free").ShouldBe(true);
+        Read("AnyFree").ShouldBe(true);
+        Read("Twice").ShouldBe(8);
+    }
+
     /// <summary>A value that may be absent is refused where one is required, rather than losing its condition.</summary>
     [Theory]
     [InlineData("value V { a: Int  ok: Bool  b: Int = a when ok }")]
