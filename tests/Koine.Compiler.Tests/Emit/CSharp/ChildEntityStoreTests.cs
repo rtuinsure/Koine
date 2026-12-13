@@ -216,6 +216,91 @@ public class ChildEntityStoreTests
         Run(model, driver).ShouldBe("5 5:5 5:5,5");
     }
 
+    /// <summary>
+    /// EF Core starts over with a value object's mapping when it meets another use of it, so what it makes of one
+    /// depends on the others and on their order. Each context below is one such shape: the fields of the root, and
+    /// of its children, are a different choice of those that hold a `Cent`, in either order.
+    /// </summary>
+    [Fact]
+    public void Every_shape_of_value_objects_gives_a_mapping_with_keys_of_its_own()
+    {
+        string[] pool = ["coins: List<Cent>", "price: Money", "note: Note", "notes: List<Note>", "more: List<Note>"];
+        var contexts = new List<string>();
+        foreach (var clashes in new[] { false, true })
+        {
+            // Every choice of three, then all of them, in either order.
+            IEnumerable<string[]> shapes = Enumerable.Range(1, (1 << pool.Length) - 1).Select(chosen => pool.Where((_, n) => (chosen & (1 << n)) != 0).ToArray())
+                .Where(fields => fields.Length == 3).Append(pool).Append([.. pool.Reverse()]);
+            foreach (var fields in shapes)
+            {
+                Add(fields, "guid", clashes, withChildren: false);
+                Add(fields, "guid", clashes, withChildren: true);
+            }
+
+            foreach (var id in new[] { "natural(Int)", "natural(String)", "sequence" })
+            {
+                Add(pool, id, clashes, withChildren: true);
+            }
+        }
+
+        const string driver = """
+            public static class Driver
+            {
+                public static string Run()
+                {
+                    var faults = new List<string>();
+                    var built = 0;
+                    foreach (var type in typeof(Driver).Assembly.GetTypes().Where(t => t.IsSubclassOf(typeof(DbContext))))
+                    {
+                        var builder = (DbContextOptionsBuilder)Activator.CreateInstance(typeof(DbContextOptionsBuilder<>).MakeGenericType(type))!;
+                        using var db = (DbContext)Activator.CreateInstance(type, builder.UseSqlite("DataSource=:memory:").Options)!;
+                        try
+                        {
+                            db.Database.GenerateCreateScript();
+                            faults.AddRange(db.Model.GetEntityTypes().Where(t => t.IsOwned())
+                                .SelectMany(t => t.FindOwnership()!.Properties.Where(p => !p.IsShadowProperty()).Select(p => $"{type.Name}: {t.DisplayName()}.{p.Name} is the model's")));
+                            built++;
+                        }
+                        catch (Exception e) { faults.Add($"{type.Name}: {e.Message}"); }
+                    }
+
+                    return string.Join("\n", faults.Prepend($"{built} built"));
+                }
+            }
+            """;
+        Run(string.Join("\n", contexts), driver).ShouldBe($"{contexts.Count} built");
+
+        void Add(IReadOnlyList<string> fields, string id, bool clashes, bool withChildren)
+        {
+            var own = clashes ? "noteId: Int  orderId: OrderId?  lineId: LineId?  noteOrderId: OrderId?  moneyLineId: LineId?" : "";
+            var parameters = string.Join(", ", fields);
+            var arguments = string.Join(", ", fields.Select(f => f.Split(':')[0]).Select(name => $"{name}: {name}"));
+            var held = string.Join("\n", fields);
+            string Child(string name, string more) => $$"""
+                entity {{name}} identified by {{name}}Id as {{id}} {
+                  {{held}}
+                  {{more}}
+                  create make(id: {{name}}Id, {{parameters}}) { }
+                }
+                """;
+            contexts.Add($$"""
+                context S{{contexts.Count}} {
+                  value Cent { count: Int {{own}} }
+                  value Money { one: Cent }
+                  value Note { text: String  cents: List<Cent>  cent: Cent }
+                  {{(withChildren ? "" : $"entity Line identified by LineId as {id} {{ count: Int }}")}}
+                  aggregate Orders root Order versioned {
+                    {{(withChildren ? Child("Part", "") + "\n" + Child("Line", $"parts: List<Part>  command add(part: PartId) {{ parts.add(Part.make(id: part, {arguments})) }}") : "")}}
+                    entity Order identified by OrderId as {{id}} {
+                      {{held}}
+                      {{(withChildren ? $"lines: List<Line>  command add(line: LineId) {{ lines.add(Line.make(id: line, {arguments})) }}" : "")}}
+                    }
+                  }
+                }
+                """);
+        }
+    }
+
     private const string ManyLists = """
         context Shop {
           value Note { text: String }

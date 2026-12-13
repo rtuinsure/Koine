@@ -101,45 +101,57 @@ public sealed partial class CSharpEmitter
     }
 
     /// <summary>
-    /// What owns a row that is being mapped: its type, the names of its key's properties, the model's type of
-    /// that key (the last part of it), and whether its aggregate has child entities.
+    /// What owns a row that is being mapped: its type, its key, and whether its aggregate has child entities.
     /// </summary>
-    private sealed record OwnerRow(string Type, IReadOnlyList<string> Key, string KeyType, bool WithChildren);
+    private sealed record OwnerRow(string Type, IReadOnlyList<KeyPart> Key, bool WithChildren);
+
+    /// <summary>A property of a row's key: its name, and the id type it holds. Null is the <c>int</c> that the database gives the rows of a list of values.</summary>
+    private sealed record KeyPart(string Name, string? IdType);
 
     /// <summary>
-    /// Names the key by which an owned row refers to its owner, and returns the names. EF Core looks for a
+    /// Maps the key by which an owned row refers to its owner, and returns it. EF Core looks for a
     /// property called <c>&lt;Owner&gt;Id</c> when it is told of none, whatever its case, and takes the
     /// model's own for it: an <c>orderId</c> of a line that an order holds would be overwritten with that
     /// order's id, and changing it would move the line. So the name is one that no field has. Without child
     /// entities it is written only where EF Core would take such a field, as it finds a name itself otherwise.
+    /// <para>
+    /// The type of the key is written too. EF Core can work it out from the owner's key, but not always when it
+    /// maps the same value object again, for a second list of it: it starts over then, and knows the name only.
+    /// </para>
     /// </summary>
-    private static IReadOnlyList<string> WriteForeignKey(
+    private static IReadOnlyList<KeyPart> WriteForeignKey(
         StringBuilder sb, string ownedVar, int indentLevel, OwnerRow owner, IReadOnlyList<Member> members)
     {
         var taken = members.Select(m => CSharpNaming.ToPascalCase(m.Name)).Append("Id").Append("OwnedId").ToHashSet(StringComparer.OrdinalIgnoreCase);
         var wouldBeTaken = false;
-        var names = new List<string>();
-        foreach (var part in owner.Key)
+        var key = new List<KeyPart>();
+        foreach (KeyPart part in owner.Key)
         {
-            var name = part.StartsWith(owner.Type, StringComparison.Ordinal) ? part : owner.Type + part;
-            wouldBeTaken |= members.Any(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase) && m.Type.Name == owner.KeyType);
+            var name = part.Name.StartsWith(owner.Type, StringComparison.Ordinal) ? part.Name : owner.Type + part.Name;
+            wouldBeTaken |= members.Any(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase) && m.Type.Name == (part.IdType ?? "Int"));
             while (!taken.Add(name))
             {
                 name = "Owner" + name;
             }
 
-            names.Add(name);
+            key.Add(part with { Name = name });
         }
 
         if (owner.WithChildren || wouldBeTaken)
         {
-            AppendIndent(sb, indentLevel).Append(ownedVar).Append(".WithOwner().HasForeignKey(").Append(Quoted(names)).Append(");\n");
+            foreach (KeyPart part in key)
+            {
+                AppendIndent(sb, indentLevel).Append(ownedVar).Append(".Property<").Append(part.IdType ?? "int").Append(">(\"").Append(part.Name).Append("\")")
+                  .Append(part.IdType is null ? "" : $".HasConversion(v => v.Value, v => new {part.IdType}(v))").Append(";\n");
+            }
+
+            AppendIndent(sb, indentLevel).Append(ownedVar).Append(".WithOwner().HasForeignKey(").Append(Quoted(key)).Append(");\n");
         }
 
-        return names;
+        return key;
     }
 
-    private static string Quoted(IEnumerable<string> names) => string.Join(", ", names.Select(n => $"\"{n}\""));
+    private static string Quoted(IEnumerable<KeyPart> key) => string.Join(", ", key.Select(part => $"\"{part.Name}\""));
 
     private static string CollectionColumnsClass(string context) => context + "CollectionColumns";
 

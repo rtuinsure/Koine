@@ -274,7 +274,7 @@ public sealed partial class CSharpEmitter
             sb.Append(Indent).Append(Indent).Append("builder.Property(x => x.Version).IsConcurrencyToken();\n");
         }
 
-        var row = new OwnerRow(rootName, ["Id"], idType, WithChildren: index.ChildrenOf(context, root).Count > 0);
+        var row = new OwnerRow(rootName, [new KeyPart("Id", idType)], WithChildren: index.ChildrenOf(context, root).Count > 0);
         foreach (Member m in persisted)
         {
             WriteMemberMapping(sb, context, "builder", m, index, indentLevel: 2, row);
@@ -360,8 +360,8 @@ public sealed partial class CSharpEmitter
           .Append("(x => x.").Append(prop).Append(", ").Append(owned).Append(" =>\n");
         AppendIndent(sb, indentLevel).Append("{\n");
 
-        IReadOnlyList<string> foreignKey = WriteForeignKey(sb, owned, indentLevel + 1, owner, members ?? []);
-        IReadOnlyList<string> key = foreignKey;
+        IReadOnlyList<KeyPart> foreignKey = WriteForeignKey(sb, owned, indentLevel + 1, owner, members ?? []);
+        IReadOnlyList<KeyPart> key = foreignKey;
 
         // A value-object collection (OwnsMany) gets an explicit single-column surrogate key so its rows
         // persist on every provider (issue #171): EF's default composite synthesized key relies on a
@@ -372,7 +372,7 @@ public sealed partial class CSharpEmitter
         if (child is not null)
         {
             var isUnique = child.IdStrategy == IdentityStrategy.Guid;
-            key = isUnique ? ["Id"] : [.. foreignKey, "Id"];
+            key = isUnique ? [new KeyPart("Id", child.IdentityName)] : [.. foreignKey, new KeyPart("Id", child.IdentityName)];
             AppendIndent(sb, indentLevel + 1).Append(owned).Append(".Property(x => x.Id).HasConversion(v => v.Value, v => new ")
               .Append(child.IdentityName).Append("(v)).ValueGeneratedNever();\n");
             AppendIndent(sb, indentLevel + 1).Append(owned).Append(isUnique ? ".HasKey(x => x.Id);\n" : $".HasKey({Quoted(key)});\n");
@@ -380,15 +380,14 @@ public sealed partial class CSharpEmitter
         else if (ownsMany)
         {
             var surrogate = OwnedSurrogateKeyName(vo);
-            key = [surrogate];
+            key = [new KeyPart(surrogate, IdType: null)];
             AppendIndent(sb, indentLevel + 1).Append(owned).Append(".Property<int>(\"").Append(surrogate).Append("\").ValueGeneratedOnAdd();\n");
             AppendIndent(sb, indentLevel + 1).Append(owned).Append(".HasKey(\"").Append(surrogate).Append("\");\n");
         }
 
         if (members is not null)
         {
-            var keyType = child?.IdentityName ?? (ownsMany ? "Int" : owner.KeyType);
-            var row = new OwnerRow(voTypeName, key, keyType, owner.WithChildren);
+            var row = new OwnerRow(voTypeName, key, owner.WithChildren);
             var voMemberNames = new HashSet<string>(members.Select(mm => mm.Name), StringComparer.Ordinal);
             foreach (Member vm in members.Where(mm => !MemberAnalysis.IsDerived(mm, voMemberNames)))
             {
