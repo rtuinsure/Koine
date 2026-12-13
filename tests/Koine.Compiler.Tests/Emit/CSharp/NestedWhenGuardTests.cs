@@ -9,7 +9,9 @@ namespace Koine.Compiler.Tests;
 /// <c>if (cond &amp;&amp; !(rule))</c>. A guard below the top (inside a lambda, on one side of <c>&amp;&amp;</c>,
 /// in a spec body) reached the expression translator, which wrote its body alone, so the generated code
 /// demanded the rule even where the condition was false. A Bool-bodied guard there is now
-/// <c>!(cond) || rule</c>, as the scenario interpreter reads it. These tests compile the emitted C# and run it.
+/// <c>!(cond) || rule</c>, as the scenario interpreter reads it, and a guarded value is
+/// <c>cond ? value : null</c>: optional, so it is refused where a value is required. These tests compile the
+/// emitted C# and run it.
 /// </summary>
 public class NestedWhenGuardTests
 {
@@ -42,12 +44,37 @@ public class NestedWhenGuardTests
             half: Int? = qty / 2 when qty.isPresent
           }
 
+          value Bill {
+            total:    Int
+            member:   Bool
+            note:     String
+            status:   Status
+            discount: Int?    = total / 10 when total > 100
+            shown:    String? = note when member
+            state:    Status? = Paid when total == 0
+            off:      Int     = (total / 10 when member) ?? 0
+            size:     Int?    = let half = total / 2 in half when member
+            settled:  Bool    = Cleared when member
+          }
+
+          spec Cleared on Bill = total == 0
+
+          event Billed {
+            total:  Int
+            member: Bool
+          }
+
+          policy Reprice when Billed then Orders.adjust(amount: total when member)
+
           aggregate Orders root Order {
             entity Order identified by OrderId {
               prices: List<Int>
               command reprice(newPrices: List<Int>, strict: Bool) {
                 requires newPrices.all(n => n > 0 when strict) "strict prices are positive"
                 prices -> newPrices
+              }
+              command adjust(amount: Int?) {
+                requires amount.isNone "nothing to do"
               }
             }
           }
@@ -98,10 +125,53 @@ public class NestedWhenGuardTests
     }
 
     [Fact]
-    public void A_value_guard_still_translates_to_its_body()
+    public void A_guarded_value_keeps_its_condition_wherever_it_is()
     {
         // Not a rule: an optional value that is absent when the condition is false.
-        Source("Stock.cs").ShouldContain("=> (Qty / 2);");
+        Source("Stock.cs").ShouldContain(" ? (int?)(Qty / 2) : null)");
+        Source("RepricePolicy.cs").ShouldContain("Orders.adjust(amount: (e.Member ? (int?)e.Total : null))");
+    }
+
+    [Theory]
+    [InlineData(200, true, 20, "seen", null, 20, 100, false)]
+    [InlineData(200, false, 20, null, null, 0, null, true)]
+    [InlineData(50, true, null, "seen", null, 5, 25, false)]
+    [InlineData(0, true, null, "seen", "Paid", 0, 0, true)]
+    public void A_guarded_value_is_there_only_when_its_condition_holds(
+        int total, bool member, int? discount, string? shown, string? state, int off, int? size, bool settled)
+    {
+        Assembly asm = Compile();
+        Type type = asm.GetType("Shop.Bill")!;
+        var bill = Activator.CreateInstance(type, total, member, "seen", TestSupport.EnumValue(asm.GetType("Shop.Status")!, "Open"))!;
+        object? Read(string name) => type.GetProperty(name)!.GetValue(bill);
+
+        Read("Discount").ShouldBe(discount);
+        Read("Shown").ShouldBe(shown);
+        Read("State")?.ToString().ShouldBe(state);
+        Read("Off").ShouldBe(off);
+        Read("Size").ShouldBe(size);
+        Read("Settled").ShouldBe(settled);
+    }
+
+    /// <summary>A value that may be absent is refused where one is required, rather than losing its condition.</summary>
+    [Theory]
+    [InlineData("value V { a: Int  ok: Bool  b: Int = a when ok }")]
+    [InlineData("value V { a: Int  ok: Bool  b: Int = 1 + (a when ok) }")]
+    [InlineData("value V { a: Int  ok: Bool  b: Bool = (a when ok) > 1 }")]
+    [InlineData("value V { a: Int  ok: Bool  c: List<Int>  b: Bool = c.contains(a when ok) }")]
+    [InlineData("value V { a: String  ok: Bool  b: Bool = (a when ok) matches /x/ }")]
+    [InlineData("value V { a: String  ok: Bool  b: Bool = a.startsWith(a when ok) }")]
+    [InlineData("value L { a: Int  ok: Bool }  value V { c: List<L>  b: Int = c.sum(l => l.a when l.ok) }")]
+    [InlineData("entity E identified by EId { a: Int  command set(x: Int, ok: Bool) { a -> x when ok } }")]
+    [InlineData("entity E identified by EId { a: Int  command set(x: Int) { a -> x } }  event Said { x: Int  ok: Bool }  policy P when Said then E.set(x: x when ok)")]
+    public void A_guarded_value_is_refused_where_a_value_is_required(string body)
+    {
+        static bool Compiles(string text) =>
+            new KoineCompiler().Compile([new SourceFile("shop.koi", "context Shop { " + text + " }")], new CSharpEmitter()).Success;
+
+        Compiles(body).ShouldBeFalse();
+        // The guard alone is what is refused.
+        Compiles(body.Replace(" when ok", "").Replace(" when l.ok", "")).ShouldBeTrue();
     }
 
     [Theory]

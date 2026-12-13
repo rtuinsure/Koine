@@ -91,6 +91,7 @@ internal sealed class ExpressionChecker
 
             case MatchExpr m:
                 Check(m.Target, scope);
+                CheckGuardedValueIsUsable(m.Target, scope, "'matches'");
                 break;
 
             case GuardExpr g:
@@ -98,6 +99,15 @@ internal sealed class ExpressionChecker
                 // presence check in cond narrows the body's optional fields.
                 Check(g.Condition, scope);
                 CheckNarrowed(g.Body, scope, g.Condition, positive: true, expected);
+                // A rule keeps its condition as `!cond || body`, a value as `cond ? body : absent`, so
+                // without a type neither can be written. Anything already reported explains the rest.
+                if (!_diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error)
+                    && _resolver.Infer(g.Body, scope, expected) is null)
+                {
+                    Report(DiagnosticCodes.GuardBodyUntyped,
+                        "the type of what this 'when' guards cannot be worked out, so its condition cannot be kept; give the value a declared field or parameter", g);
+                }
+
                 break;
 
             case BinaryExpr b:
@@ -1288,9 +1298,23 @@ internal sealed class ExpressionChecker
         }
     }
 
+    /// <summary>
+    /// Refuses <paramref name="expr"/> when it is a guarded value (<c>name when known</c>), which is absent
+    /// when its condition is false, in a place that has to have a value.
+    /// </summary>
+    private void CheckGuardedValueIsUsable(Expr expr, TypeScope scope, string user)
+    {
+        if (expr is GuardExpr && _resolver.Infer(expr, scope) is { IsOptional: true })
+        {
+            Report(DiagnosticCodes.OptionalDereference,
+                $"this value is absent when its 'when' condition is false, and {user} needs one; use '??' to give a fallback", expr);
+        }
+    }
+
     /// <summary>Type-checks the argument of a string/collection call op.</summary>
     private void CheckCallArgumentType(string op, TypeRef? target, Expr arg, bool collectionContains, TypeScope scope, CallExpr call)
     {
+        CheckGuardedValueIsUsable(arg, scope, $"'{op}'");
         TypeRef? argType = _resolver.Infer(arg, scope);
         if (argType is null)
         {

@@ -1,3 +1,4 @@
+using Koine.Compiler.Diagnostics;
 using Koine.Compiler.Emit;
 using Koine.Compiler.Services;
 
@@ -575,11 +576,11 @@ public class RustConformanceTests
 
     /// <summary>
     /// Issue #1268 — a <c>when</c>-guarded conditional operand (<c>GuardExpr</c> wrapping a
-    /// <c>ConditionalExpr</c>) is a distinct AST shape from a bare conditional; <c>WriteOwnedOperand</c>
-    /// must unwrap the guard rather than falling through to the un-cloning default path.
+    /// <c>ConditionalExpr</c>) is absent when its condition is false. It used to be written without the
+    /// condition, so the two were added whatever it said; it is refused as an operand instead.
     /// </summary>
     [Fact]
-    public void Quantity_addition_with_guarded_conditional_operand_emits_compiling_rust()
+    public void Quantity_addition_with_guarded_conditional_operand_is_refused()
     {
         const string src =
             "context Shop {\n" +
@@ -598,16 +599,8 @@ public class RustConformanceTests
             "  }\n" +
             "}\n";
         var result = new KoineCompiler().Compile(src, new RustEmitter());
-        result.Success.ShouldBeTrue(string.Join("\n", result.Diagnostics.Select(d => d.ToString())));
-
-        var rust = string.Join("\n", result.Files.Select(f => f.Contents));
-        rust.ShouldContain("self.a.clone()");
-        rust.ShouldContain("self.b.clone()");
-
-        var r = TestSupport.CompileRust(result.Files);
-        TestSupport.RequireOrSkip(r.ToolchainAvailable, NoToolchainNotice);
-
-        r.Ok.ShouldBeTrue(string.Join("\n", r.Errors));
+        result.Success.ShouldBeFalse();
+        result.Diagnostics.ShouldContain(d => d.Code == DiagnosticCodes.OptionalDereference);
     }
 
     /// <summary>
@@ -1134,15 +1127,13 @@ public class RustConformanceTests
     }
 
     /// <summary>
-    /// Issue #1293, Task 2 — the <c>when</c>-guarded sibling of
-    /// <see cref="Conditional_operand_with_mismatched_branch_shapes_is_coerced_once_as_a_whole"/>: a
-    /// <c>GuardExpr</c> wrapping a mismatched-type conditional must also get the whole-expression wrap.
-    /// <c>when</c> is semantic-only (no runtime Rust representation), so the rendered shape is identical
-    /// to the bare-conditional case — this test guards that <c>WriteArithmeticOperand</c>'s
-    /// <c>GuardExpr</c> dispatch reaches the same wrap path, not that the guard adds new Rust syntax.
+    /// The <c>when</c>-guarded sibling of
+    /// <see cref="Conditional_operand_with_mismatched_branch_shapes_is_coerced_once_as_a_whole"/> (#1293).
+    /// It used to be accepted and written without its condition, so an inactive invoice was taxed all the
+    /// same. A guarded value is absent when its condition is false, so it is refused as an operand.
     /// </summary>
     [Fact]
-    public void Guarded_conditional_operand_with_mismatched_branch_shapes_is_coerced_once_as_a_whole()
+    public void Guarded_conditional_operand_is_refused_rather_than_losing_its_condition()
     {
         const string src =
             "context Shop {\n" +
@@ -1157,20 +1148,8 @@ public class RustConformanceTests
             "  }\n" +
             "}\n";
         var result = new KoineCompiler().Compile(src, new RustEmitter());
-        result.Success.ShouldBeTrue(string.Join("\n", result.Diagnostics.Select(d => d.ToString())));
-
-        // Always-on guard (no Rust toolchain required): the whole guarded conditional is coerced ONCE,
-        // never per-branch.
-        var rust = string.Join("\n", result.Files.Select(f => f.Contents));
-        rust.ShouldContain(
-            "Decimal::from(if self.is_special { self.base_amount + self.surcharge } else { self.flat_fee })");
-        rust.ShouldNotContain("Decimal::from(self.flat_fee)");
-        rust.ShouldNotContain("Decimal::from(self.base_amount + self.surcharge)");
-
-        var r = TestSupport.CompileRust(result.Files);
-        TestSupport.RequireOrSkip(r.ToolchainAvailable, NoToolchainNotice);
-
-        r.Ok.ShouldBeTrue(string.Join("\n", r.Errors));
+        result.Success.ShouldBeFalse();
+        result.Diagnostics.ShouldContain(d => d.Code == DiagnosticCodes.OptionalDereference);
     }
 
     /// <summary>

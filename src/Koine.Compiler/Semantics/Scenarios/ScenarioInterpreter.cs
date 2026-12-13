@@ -825,10 +825,13 @@ internal sealed class ScenarioInterpreter
 
         protected override ScenarioValue VisitGuard(GuardExpr n) =>
             // `Body when Condition` means: when the condition holds, the body must hold —
-            // i.e. `!Condition || Body`. Vacuously satisfied when the condition is false.
+            // i.e. `!Condition || Body`. Vacuously satisfied when the condition is false. A guarded
+            // value rather than a rule is absent then.
             AsBool(Visit(n.Condition)) switch
             {
-                false => new ScenarioValue.Bool(true),
+                false => Visit(n.Body) is ScenarioValue.Bool or ScenarioValue.Unknown or ScenarioValue.Absent
+                    ? new ScenarioValue.Bool(true)
+                    : new ScenarioValue.Absent(),
                 true => Visit(n.Body),
                 _ => new ScenarioValue.Unknown("indeterminate guard condition")
             };

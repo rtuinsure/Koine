@@ -1336,6 +1336,11 @@ public sealed class SemanticValidator
                         diagnostics.Add(Diagnostic.Error(DiagnosticCodes.PolicyArgType,
                             $"argument '{arg.Parameter}' expects '{paramType.Name}', but the value is '{valueType.Name}'", arg.Span));
                     }
+                    else if (arg.Value is GuardExpr && valueType is { IsOptional: true } && !paramType.IsOptional)
+                    {
+                        diagnostics.Add(Diagnostic.Error(DiagnosticCodes.PolicyArgType,
+                            $"argument '{arg.Parameter}' needs a value, but this one is absent when its 'when' condition is false; use '??' to give a fallback", arg.Span));
+                    }
                 }
             }
 

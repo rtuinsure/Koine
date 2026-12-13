@@ -250,10 +250,32 @@ internal sealed class CSharpExpressionTranslator
     /// Whether <paramref name="expr"/> is a non-optional Bool, seen with the locals in scope (command
     /// parameters, a lambda's parameter) as well as the members.
     /// </summary>
-    private bool IsPlainBool(Expr expr) =>
-        (_boundTypes is not null && _boundTypes.TryGetValue(expr, out KoineType? t)
+    private bool IsPlainBool(Expr expr) => GuardedValueType(expr) is { Name: "Bool", IsOptional: false };
+
+    /// <summary>
+    /// The type of a guard's body, seen with the locals in scope as well as the members, and with the enum
+    /// the surrounding expression is expected to produce (so a member two enums share names the right one).
+    /// </summary>
+    private TypeRef? GuardedValueType(Expr expr) =>
+        (_boundTypes is not null && _expectedEnum is null && _boundTypes.TryGetValue(expr, out KoineType? t)
             ? t.ToTypeRef()
-            : _resolver.Infer(expr, EffectiveScope())) is { Name: "Bool", IsOptional: false };
+            : null)
+        ?? _resolver.Infer(expr, EffectiveScope(), _expectedEnum is null ? null : new TypeRef(_expectedEnum));
+
+    /// <summary>Writes a guard's body as the operand of a cast, which binds tighter than any operator.</summary>
+    private void WriteGuardedValue(Expr body, NameMode mode, StringBuilder sb)
+    {
+        // These either are a single operand or write their own parentheses.
+        if (body is IdentifierExpr or BinaryExpr or ConditionalExpr or CoalesceExpr or GuardExpr)
+        {
+            Write(body, mode, sb);
+            return;
+        }
+
+        sb.Append('(');
+        Write(body, mode, sb);
+        sb.Append(')');
+    }
 
     // Spec bodies referenceable by name in the current target type (R10.1); a bare
     // reference to one is inlined (the spec is a named boolean expression).
@@ -834,9 +856,19 @@ internal sealed class CSharpExpressionTranslator
                 break;
 
             case GuardExpr g:
-                // A value guard (`half: Int? = qty / 2 when qty.isPresent`) translates to its body,
-                // which C#'s lifted nullable arithmetic already makes absent when the condition is false.
-                Write(g.Body, mode, sb);
+                // A guarded value (`discount: Int? = total / 10 when total > 100`) is there only when its
+                // condition holds. The cast gives the conditional its type: C# has no common type for a
+                // value and a bare null. The validator refuses a body it cannot type (KOI0223).
+                sb.Append('(');
+                Write(g.Condition, mode, sb);
+                sb.Append(" ? ");
+                if (GuardedValueType(g.Body) is { } guarded)
+                {
+                    sb.Append('(').Append(new CSharpTypeMapper(_index, _options).Map(guarded with { IsOptional = true })).Append(')');
+                }
+
+                WriteGuardedValue(g.Body, mode, sb);
+                sb.Append(" : null)");
                 break;
 
             case LetExpr let:

@@ -245,7 +245,9 @@ public sealed class TypeResolver
             // no emitter would ever emit here — the producer/consumer split behind #1796/#1870 (#1886).
             if (owners.Count == 0)
             {
-                return ErrorType.Instance;
+                // A spec's name on its own (R10.1) is the predicate, so it is a Bool, as a spec call is.
+                // One that is declared on another type is reported where the name is checked.
+                return Index.IsAnySpec(n.Name) ? Bool : ErrorType.Instance;
             }
 
             return Index.EnumMemberToType.TryGetValue(n.Name, out var en) && owners.Contains(en)
@@ -271,7 +273,13 @@ public sealed class TypeResolver
 
         protected override KoineType VisitMatch(MatchExpr n) => Bool;
 
-        protected override KoineType VisitGuard(GuardExpr n) => Visit(n.Body);
+        // A guarded rule (`a when c`) is the Bool `!c || a`. A guarded value is absent when its condition
+        // is false, so it is optional whatever its body is, and is refused where a value is required.
+        protected override KoineType VisitGuard(GuardExpr n)
+        {
+            KoineType body = Visit(n.Body);
+            return body.IsError || (IsBoolType(body) && !body.IsOptional) ? body : body.WithOptional(true);
+        }
 
         /// <summary>True when <paramref name="t"/> resolves to a numeric primitive (<c>Int</c>/<c>Decimal</c>).</summary>
         private static bool IsNumericType(KoineType t) => t.Name is "Int" or "Decimal";

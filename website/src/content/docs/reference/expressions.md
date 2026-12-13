@@ -186,6 +186,19 @@ how a conditional invariant reads: the `body` is only required to hold *when* th
 invariant status == Draft when lines.isEmpty   "an empty order must stay in Draft"
 ```
 
+A guard below the top of a rule, in a lambda, on one side of `&&` or in a spec, reads the same way:
+C# gets `!condition || body`. A guarded **value** is there only when the condition holds, so it is optional
+whatever its body is (`(condition ? (int?)body : null)` in C#), and is refused where a value is required
+unless `??` gives a fallback:
+
+```koine
+discount: Int? = total / 10 when total > 100
+charged:  Int  = (total / 10 when member) ?? 0
+```
+
+A guard whose body has no type the compiler can work out is refused (`KOI0223`), since its condition could
+not be kept.
+
 `when` sits just above the conditional expression in precedence ([§9.2](#92-syntax)) and is
 non-associative — a single optional guard per expression.
 
