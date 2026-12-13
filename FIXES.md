@@ -87,5 +87,6 @@ pinned exactly, fails to restore instead.
 | Version | Packed from | Notes |
 |---|---|---|
 | `0.252.1-fixes.1` | `09cafbae` | The five fixes above. Pinned by domain-validation (`dotnet-tools.json` and its project files), whose test suite runs on it. |
+| `0.252.1-children.1` | `833dfd55`, on `feat/child-entities` | `0.252.1-fixes.1` with child entities (ADR 0035). It does not hold what `rt/all-fixes` gained on 2026-12-11 and 2026-12-12, so it has a name of its own, whose number goes up by itself. |
 
 When a release holds every fix, the projects that use this go back to the plain release version.
