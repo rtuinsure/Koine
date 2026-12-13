@@ -526,11 +526,12 @@ public class R12ApplicationTests
     [InlineData("Int", "if ok then (k when ok) else 1", false)]
     [InlineData("Int?", "k when ok", true)]
     [InlineData("Int", "(k when ok) ?? 0", true)]
+    [InlineData("String", "if s.isPresent then s else ((t when ok) ?? \"none\")", true)]
     public void A_read_model_field_takes_a_guarded_value_only_if_it_is_optional(string type, string projection, bool accepted)
     {
         var source = $$"""
             context Alpha {
-              value Item { k: Int  ok: Bool }
+              value Item { k: Int  ok: Bool  s: String?  t: String }
               readmodel ItemView from Item { z: {{type}} = {{projection}} }
             }
             """;

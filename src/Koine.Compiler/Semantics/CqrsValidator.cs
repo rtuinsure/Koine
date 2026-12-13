@@ -92,7 +92,7 @@ internal static class CqrsValidator
                 // manufactured (#1886). It cannot mask a REAL mismatch — the hint is only honoured when
                 // the declared type genuinely declares that member.
                 var inferred = resolver.Infer(field.Projection, scope, field.Type);
-                if (inferred is { IsOptional: true } && !field.Type!.IsOptional && HasGuard(field.Projection))
+                if (checker.EffectiveType(field.Projection, scope) is { IsOptional: true } && !field.Type!.IsOptional && HasGuard(field.Projection))
                 {
                     diagnostics.Add(Diagnostic.Error(DiagnosticCodes.ReadModelFieldTypeMismatch,
                         $"read model '{rm.Name}' field '{field.Name}' is not optional, but its value is absent when its 'when' condition is false; declare it '{field.Type!.Name}?', or give a fallback with '??'",
