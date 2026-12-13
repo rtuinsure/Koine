@@ -1803,11 +1803,14 @@ public sealed partial class CSharpEmitter : IEmitter
             sb = new StringBuilder();
         }
 
+        // The fields whose value the statements so far may have changed.
+        var changed = new HashSet<string>(StringComparer.Ordinal);
         foreach (CommandStmt stmt in cmd.Body)
         {
             if (stmt is ChildStmt change)
             {
                 WriteChildStatement(sb, entity, change, translator, index);
+                changed.Add(change.Field);
                 continue;
             }
 
@@ -1825,13 +1828,16 @@ public sealed partial class CSharpEmitter : IEmitter
 
             // A state machine on this field guards the (literal) target's reachability —
             // unless that guard reduces to a single source check a precondition already
-            // enforces, in which case it would be a verbatim duplicate.
+            // enforces, in which case it would be a verbatim duplicate. It is not one when
+            // a statement since then has changed something it reads.
             if (expectedEnum is not null
                 && BuildStateMachineConditions(entity, tr, expectedEnum, translator, index, cmd.Parameters) is { } conds
-                && !(conds.Count == 1 && requiresConds.Contains(conds[0].Positive)))
+                && !(conds.Count == 1 && requiresConds.Contains(conds[0].Positive) && !ReadsAnyOf(entity, tr, changed, index)))
             {
                 WriteStateMachineGuard(sb, entity, conds, tr.Field, ((IdentifierExpr)tr.Value).Name);
             }
+
+            changed.Add(tr.Field);
 
             var value = translator.TranslateTopLevel(tr.Value, CSharpExpressionTranslator.NameMode.Property, expectedEnum);
             if (ft is not null && (CSharpTypeMapper.IsList(ft) || CSharpTypeMapper.IsSet(ft) || CSharpTypeMapper.IsMap(ft))
@@ -1942,6 +1948,42 @@ public sealed partial class CSharpEmitter : IEmitter
         }
 
         method.Append(Indent).Append("}\n");
+    }
+
+    /// <summary>
+    /// Whether the check of a transition's state machine reads one of the fields in <paramref name="changed"/>:
+    /// the state itself, or a field its rule's guard reads, through derived fields too. A guard that names a
+    /// spec is taken to read them all.
+    /// </summary>
+    private static bool ReadsAnyOf(EntityDecl entity, Transition tr, HashSet<string> changed, ModelIndex index)
+    {
+        if (changed.Count == 0)
+        {
+            return false;
+        }
+
+        var read = new HashSet<string>(StringComparer.Ordinal) { tr.Field };
+        var target = (tr.Value as IdentifierExpr)?.Name;
+        var toRead = new Queue<Expr>(entity.States.Where(s => s.Field == tr.Field)
+            .SelectMany(s => s.Rules).Where(r => target is not null && r.To.Contains(target)).Select(r => r.Guard).OfType<Expr>());
+        while (toRead.TryDequeue(out Expr? expr))
+        {
+            foreach (var name in MemberAnalysis.ReferencedIdentifiers(expr))
+            {
+                Member? member = entity.Members.FirstOrDefault(m => m.Name == name);
+                if (member is null && index.IsAnySpec(name))
+                {
+                    return true;
+                }
+
+                if (member is not null && read.Add(name) && member.Initializer is { } derived)
+                {
+                    toRead.Enqueue(derived);
+                }
+            }
+        }
+
+        return read.Overlaps(changed);
     }
 
     /// <summary>

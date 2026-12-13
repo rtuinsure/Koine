@@ -221,6 +221,75 @@ public class ChildEntityCommandTests
             then: 99/0 events 2: Running 2 [Given 5, Given 10] | Draft 0 []
             """.ReplaceLineEndings("\n"));
 
+    /// <summary>
+    /// A `requires` that says what the state machine does stands in for its check, but only while nothing that
+    /// the check reads has changed since.
+    /// </summary>
+    [Theory]
+    [InlineData("status == Draft && lines.all(l => l.ok)", "lines.withId(line).spoil()", "status -> Live", "refused Draft True", true)]
+    [InlineData("status == Draft && ready", "lines.withId(line).spoil()", "status -> Live", "refused Draft True", true)]
+    [InlineData("status == Draft && lines.all(l => l.ok)", "lines.add(Line.make(id: new, ok: false))", "status -> Live", "refused Draft True", true)]
+    [InlineData("status == Draft && lines.all(l => l.ok)", "name -> \"other\"", "status -> Live", "Live True", false)]
+    [InlineData("status == Draft && lines.all(l => l.ok)", "notes.withId(note).change()", "status -> Live", "Live True", false)]
+    [InlineData("status == Live", "status -> Closed", "status -> Closed", "refused Live True", true)]
+    public void A_transition_is_checked_again_when_what_it_reads_may_have_changed(
+        string requires, string first, string second, string expected, bool isChecked)
+    {
+        var guard = requires.Contains("ready", StringComparison.Ordinal) ? "ready" : "lines.all(l => l.ok)";
+        var start = requires.Contains("Live", StringComparison.Ordinal) ? "Live" : "Draft";
+        var model = $$"""
+            context Shop {
+              enum Status { Draft, Live, Closed }
+              aggregate Orders root Order versioned {
+                entity Line identified by LineId {
+                  ok: Bool
+                  command spoil { ok -> false }
+                  create make(id: LineId, ok: Bool) { }
+                }
+                entity Note identified by NoteId {
+                  text: String = ""
+                  command change { text -> "changed" }
+                  create make(id: NoteId) { }
+                }
+                entity Order identified by OrderId {
+                  name: String = ""
+                  lines: List<Line>
+                  notes: List<Note>
+                  status: Status = {{start}}
+                  ready: Bool = lines.all(l => l.ok)
+                  states status { Draft -> Live when {{guard}}  Live -> Closed  Closed }
+                  command add(line: LineId, note: NoteId) { lines.add(Line.make(id: line, ok: true)) notes.add(Note.make(id: note)) }
+                  command go(line: LineId, new: LineId, note: NoteId) {
+                    requires {{requires}} "not ready"
+                    {{first}}
+                    {{second}}
+                  }
+                  create start { }
+                }
+              }
+            }
+            """;
+        const string driver = """
+            using Shop;
+            public static class Driver
+            {
+                public static string Run()
+                {
+                    var (order, line, note) = (Order.Start(), LineId.New(), NoteId.New());
+                    order.Add(line, note);
+                    var said = "";
+                    try { order.Go(line, LineId.New(), note); }
+                    catch (DomainInvariantViolationException) { said = "refused "; }
+                    return $"{said}{order.Status.Name} {order.Lines.All(l => l.Ok)}";
+                }
+            }
+            """;
+        IReadOnlyList<EmittedFile> files = GeneratedProgram.Generate(model);
+        GeneratedProgram.Compile(files, driver)("Run").ShouldBe(expected);
+        files.Single(f => f.RelativePath.EndsWith("/Order.cs", StringComparison.Ordinal)).Contents
+            .Contains("illegal transition", StringComparison.Ordinal).ShouldBe(isChecked);
+    }
+
     [Fact]
     public void Only_the_owner_can_change_a_child() =>
         Run("Access").ShouldBe("needs owner__\nneeds owner__\nFalse True\nFalse True\npublic: ");
