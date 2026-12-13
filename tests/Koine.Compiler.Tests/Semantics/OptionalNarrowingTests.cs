@@ -34,5 +34,8 @@ public class OptionalNarrowingTests
     public void Read_before_transition_is_rejected() => Errors("publish PlacedOut(at: at)\n at -> now").ShouldBe(2);
 
     [Fact]
+    public void A_later_optional_write_ends_the_narrowing() => Errors("at -> now\n at -> other\n publish PlacedOut(at: at)").ShouldBeGreaterThan(1);
+
+    [Fact]
     public void Optional_source_does_not_narrow() => Errors("at -> other\n publish PlacedOut(at: at)").ShouldBeGreaterThan(1);
 }

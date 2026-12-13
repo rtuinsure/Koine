@@ -173,6 +173,10 @@ internal static class EntityBehaviorValidator
                             {
                                 narrowed[tr.Field] = KoineType.From(target.Type with { IsOptional = false }, index);
                             }
+                            else
+                            {
+                                narrowed.Remove(tr.Field); // a later value may be absent again
+                            }
                         }
                         break;
 
