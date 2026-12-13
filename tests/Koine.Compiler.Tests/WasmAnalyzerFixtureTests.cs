@@ -24,7 +24,7 @@ public class WasmAnalyzerFixtureTests
 {
     // The spike's model that trips every branch: a duplicate, a reserved name, the aggregate exemption
     // and a service collision (#1940).
-    private const string Tricky = """
+    private static readonly string Tricky = """
         context A {
           value Money { amount: Decimal }
           value Money { amount: Decimal }
@@ -35,7 +35,7 @@ public class WasmAnalyzerFixtureTests
           service Money { operation zero(): Int = 0 }
         }
         context B { value Money { amount: Decimal } }
-        """;
+        """.ReplaceLineEndings("\n"); // the fixture has offsets, which a checkout with "\r\n" would move
 
     private static string RepoRoot()
     {

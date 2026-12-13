@@ -113,7 +113,8 @@ public class JavaParityBatch3Tests
         var test = files.Single(f => f.RelativePath.EndsWith("LayerBoundaryTest.java", StringComparison.Ordinal));
         var withLeak = test with
         {
-            Contents = test.Contents.Replace(
+            // The template's line ends are its source file's: "\r\n" in a checkout on Windows.
+            Contents = test.Contents.ReplaceLineEndings("\n").Replace(
                 "DOMAIN_TYPES = {\n", "DOMAIN_TYPES = {\n            \"koine.generated.domain.ordering.Leak\",\n", StringComparison.Ordinal),
         };
         var bad = TestSupport.RunJava([.. files.Where(f => f != test), withLeak, leak], driver);

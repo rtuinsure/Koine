@@ -834,7 +834,7 @@ public class R18OpenApiEmitterTests(ITestOutputHelper output)
     public void Unannotated_querys_criteria_still_document_as_in_query_parameters()
     {
         var result = new KoineCompiler().Compile(
-            new[] { new SourceFile("ordering.koi", R18CSharpApplicationTests.PostQueryScalarOnlyCriterionFixture.Replace("@post\n", "")) },
+            new[] { new SourceFile("ordering.koi", R18CSharpApplicationTests.PostQueryScalarOnlyCriterionFixture.ReplaceLineEndings("\n").Replace("@post\n", "")) },
             new OpenApiEmitter());
         result.Success.ShouldBeTrue(string.Join("\n", result.Diagnostics.Select(d => d.ToString())));
 
@@ -880,7 +880,7 @@ public class R18OpenApiEmitterTests(ITestOutputHelper output)
 
         // A body-less verb stays untouched.
         var get = new KoineCompiler().Compile(
-            new[] { new SourceFile("ordering.koi", Model.Replace("@post\n", "")) }, new OpenApiEmitter());
+            new[] { new SourceFile("ordering.koi", Model.ReplaceLineEndings("\n").Replace("@post\n", "")) }, new OpenApiEmitter());
         get.Files.ShouldHaveSingleItem().Contents.ShouldNotContain("requestBody:");
     }
 

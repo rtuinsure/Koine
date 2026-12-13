@@ -126,7 +126,7 @@ public class KotlinParityBatch3Tests
                 fun one(): Int = a + 1
             }
             """;
-        var stubbed = KotlinEmitter.StubBodies(src);
+        var stubbed = KotlinEmitter.StubBodies(src.ReplaceLineEndings("\n"));
         stubbed.ShouldContain("fun bodiless(a: Int): String\n");
         stubbed.ShouldContain("fun handle(a: Int): String\n");
         stubbed.ShouldContain("val twice: Int get() = TODO(\"reference-only\")");
