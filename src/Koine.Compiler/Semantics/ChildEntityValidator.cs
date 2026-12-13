@@ -90,7 +90,7 @@ internal static class ChildEntityValidator
             }
             else if (member.Type.Name == ModelIndex.ListTypeName
                 && ReferenceEquals(mentioned, member.Type.Element)
-                && (children.ContainsKey(entity.Name) || IsRootOf(entity.Name, context, index))
+                && children.Values.Any(c => entity.Name == c.Entity.Name || entity.Name == c.Root.Name)
                 && IsRootOf(mentioned.Name, context, index))
             {
                 diagnostics.Add(Diagnostic.Error(DiagnosticCodes.ChildHeldTwice,

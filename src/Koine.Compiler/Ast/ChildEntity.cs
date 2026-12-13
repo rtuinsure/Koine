@@ -21,6 +21,11 @@ public sealed partial class ModelIndex
     /// The child entities of a context, by name, each reached from an aggregate's root by lists of
     /// entities. An entity held twice keeps the first holder found; the validator refuses the model
     /// (KOI1806), so nothing is emitted from it. A root is never a child.
+    /// <para>
+    /// An aggregate has child entities only once an entity of it adds one, finds one by its id or changes
+    /// one. Until then its lists of entities are what they were before there were child entities, with none
+    /// of their rules, so a model that uses none of this means what it did.
+    /// </para>
     /// </summary>
     public IReadOnlyDictionary<string, ChildEntity> ChildEntitiesOf(string? context)
     {
@@ -42,6 +47,7 @@ public sealed partial class ModelIndex
         var rootNames = roots.Select(r => r.Name).ToHashSet(StringComparer.Ordinal);
         foreach (EntityDecl root in roots)
         {
+            var found = new Dictionary<string, ChildEntity>(StringComparer.Ordinal);
             var owners = new Queue<EntityDecl>([root]);
             while (owners.TryDequeue(out EntityDecl? owner))
             {
@@ -50,11 +56,19 @@ public sealed partial class ModelIndex
                     if (member.Type is { Name: ListTypeName, Element: { } element }
                         && (element.Qualifier is null || element.Qualifier == context)
                         && local.TryGetValue(element.Name, out TypeDecl? decl) && decl is EntityDecl child
-                        && !rootNames.Contains(child.Name)
-                        && children.TryAdd(child.Name, new ChildEntity(child, owner, member, root)))
+                        && !rootNames.Contains(child.Name) && !children.ContainsKey(child.Name)
+                        && found.TryAdd(child.Name, new ChildEntity(child, owner, member, root)))
                     {
                         owners.Enqueue(child);
                     }
+                }
+            }
+
+            if (found.Values.Select(c => c.Entity).Prepend(root).Any(UsesChildren))
+            {
+                foreach ((string name, ChildEntity child) in found)
+                {
+                    children.Add(name, child);
                 }
             }
         }
@@ -62,6 +76,11 @@ public sealed partial class ModelIndex
         _childrenByContext[context] = children;
         return children;
     }
+
+    /// <summary>True when <paramref name="node"/> adds a child entity, finds one by its id, or changes one.</summary>
+    private static bool UsesChildren(KoineNode node) =>
+        node is ChildStmt or CallExpr { Method: BuiltinOps.ChildLookupOp }
+        || ChildNodes.Of(node).Any(UsesChildren);
 
     private static readonly IReadOnlyDictionary<string, ChildEntity> NoChildren =
         new Dictionary<string, ChildEntity>(StringComparer.Ordinal);

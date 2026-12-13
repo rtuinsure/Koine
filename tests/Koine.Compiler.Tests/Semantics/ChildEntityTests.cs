@@ -257,6 +257,29 @@ public class ChildEntityTests
         refusals.ShouldAllBe(d => d.Severity == DiagnosticSeverity.Error && d.Message.Contains(target));
     }
 
+    /// <summary>Lists of entities were accepted before there were child entities, and mean what they did until one is used.</summary>
+    [Theory]
+    [InlineData("a 'create' without an id", "aggregate As root R { entity T identified by TId { n: Int create make(n: Int) { } } entity R identified by RId { ts: List<T> } }")]
+    [InlineData("an optional list", "aggregate As root R { entity T identified by TId { n: Int } entity R identified by RId { ts: List<T>? } }")]
+    [InlineData("two holders", "entity T identified by TId { n: Int } aggregate As root R { entity R identified by RId { ts: List<T> } } aggregate Bs root Q { entity Q identified by QId { ts: List<T> } }")]
+    [InlineData("a list of roots", "aggregate As root R { entity R identified by RId { n: Int parts: List<R> } }")]
+    [InlineData("a policy", "event E { t: TId } entity T identified by TId { n: Int command go { n -> 1 } } aggregate As root R { entity R identified by RId { ts: List<T> } } policy P when E then T.go()")]
+    public void A_list_of_entities_that_is_only_held_is_no_list_of_child_entities(string what, string declarations)
+    {
+        CompileResult result = new KoineCompiler().Compile($"context A {{ {declarations} }}", new CSharpEmitter());
+
+        result.Diagnostics.ShouldBeEmpty(what);
+        result.Files.ShouldAllBe(f => !f.Contents.Contains("ChildKey") && !f.Contents.Contains("ValueCopies"));
+        TestSupport.Compile(result.Files).Errors.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Another_aggregate_that_uses_child_entities_puts_no_rules_on_one_that_does_not()
+    {
+        const string held = "aggregate Bs root Q { entity U identified by UId { n: Int create make(n: Int) { } } entity Q identified by QId { us: List<U>? parts: List<Q> } }";
+        new KoineCompiler().Diagnose(Model.Insert(Model.LastIndexOf('}'), held)).ShouldAllBe(d => d.Code == DiagnosticCodes.UnversionedChildren);
+    }
+
     [Theory]
     [InlineData("", true)]
     [InlineData(" versioned", false)]

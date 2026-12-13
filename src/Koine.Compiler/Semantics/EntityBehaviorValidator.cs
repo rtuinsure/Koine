@@ -388,7 +388,7 @@ internal static class EntityBehaviorValidator
                 if (string.Equals(p.Name, "id", StringComparison.OrdinalIgnoreCase) && !isExplicitIdParameter)
                 {
                     diagnostics.Add(Diagnostic.Error(DiagnosticCodes.ReservedFactoryParameter,
-                        $"factory parameter '{p.Name}' is reserved; the identity is generated automatically unless declared as an explicit parameter of type '{entity.IdentityName}' on a non-Guid identity or a child entity", p.Span));
+                        $"factory parameter '{p.Name}' is reserved; the identity is generated automatically unless declared as an explicit parameter of type '{entity.IdentityName}' on a non-Guid identity, or of a child entity that its aggregate adds or changes", p.Span));
                 }
             }
 
