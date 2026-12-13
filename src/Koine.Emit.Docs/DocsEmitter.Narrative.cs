@@ -1,5 +1,6 @@
 using System.Text;
 using Koine.Compiler.Ast;
+using Koine.Compiler.Emit;
 
 namespace Koine.Compiler;
 
@@ -245,14 +246,17 @@ public sealed partial class DocsEmitter
             }
         }
 
-        var transitions = body.OfType<Transition>().ToList();
+        // In the order they are written: a transition may read a child entity that a statement before it changed.
+        var changes = body.Where(s => s is Transition or ChildStmt).ToList();
         var inits = body.OfType<Initialization>().ToList();
-        if (transitions.Count > 0 || inits.Count > 0)
+        if (changes.Count > 0 || inits.Count > 0)
         {
             sb.Append("\n**Effects:**\n");
-            foreach (Transition t in transitions)
+            foreach (CommandStmt change in changes)
             {
-                sb.Append("- `").Append(t.Field).Append(" -> ").Append(Describe(t.Value)).Append("`\n");
+                sb.Append("- `").Append(change is Transition t
+                    ? $"{t.Field} -> {Describe(t.Value)}"
+                    : ExprDescriber.Describe((ChildStmt)change)).Append("`\n");
             }
 
             foreach (Initialization init in inits)

@@ -2201,3 +2201,114 @@ Koine.Compiler.Extensions.RemoteExtensionCatalogue.RemoteExtensionCatalogue(Syst
 Koine.Compiler.Extensions.RemoteExtensionCatalogue.SearchAsync(string! query, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Koine.Compiler.Extensions.CatalogueEntry!>!>!
 Koine.Compiler.Extensions.RemoteExtensionCatalogue
 static readonly Koine.Compiler.Extensions.RemoteExtensionCatalogue.DefaultIndex -> System.Uri!
+Koine.Compiler.Ast.ChildAdd
+Koine.Compiler.Ast.ChildAdd.ChildAdd(string! Field, string! EntityName, string! FactoryName, System.Collections.Generic.IReadOnlyList<Koine.Compiler.Ast.EmitArg!>! Args, string? Message) -> void
+Koine.Compiler.Ast.ChildAdd.Deconstruct(out string! Field, out string! EntityName, out string! FactoryName, out System.Collections.Generic.IReadOnlyList<Koine.Compiler.Ast.EmitArg!>! Args, out string? Message) -> void
+Koine.Compiler.Ast.ChildAdd.EntityName.get -> string!
+Koine.Compiler.Ast.ChildAdd.EntityName.init -> void
+Koine.Compiler.Ast.ChildAdd.Equals(Koine.Compiler.Ast.ChildAdd? other) -> bool
+Koine.Compiler.Ast.ChildAdd.FactoryName.get -> string!
+Koine.Compiler.Ast.ChildAdd.FactoryName.init -> void
+Koine.Compiler.Ast.ChildCall
+Koine.Compiler.Ast.ChildCall.ChildCall(string! Field, Koine.Compiler.Ast.Expr! Id, string! CommandName, System.Collections.Generic.IReadOnlyList<Koine.Compiler.Ast.EmitArg!>! Args, string? Message) -> void
+Koine.Compiler.Ast.ChildCall.CommandName.get -> string!
+Koine.Compiler.Ast.ChildCall.CommandName.init -> void
+Koine.Compiler.Ast.ChildCall.Deconstruct(out string! Field, out Koine.Compiler.Ast.Expr! Id, out string! CommandName, out System.Collections.Generic.IReadOnlyList<Koine.Compiler.Ast.EmitArg!>! Args, out string? Message) -> void
+Koine.Compiler.Ast.ChildCall.Equals(Koine.Compiler.Ast.ChildCall? other) -> bool
+Koine.Compiler.Ast.ChildCall.Id.get -> Koine.Compiler.Ast.Expr!
+Koine.Compiler.Ast.ChildCall.Id.init -> void
+Koine.Compiler.Ast.ChildEntity
+Koine.Compiler.Ast.ChildEntity.<Clone>$() -> Koine.Compiler.Ast.ChildEntity!
+Koine.Compiler.Ast.ChildEntity.ChildEntity(Koine.Compiler.Ast.EntityDecl! Entity, Koine.Compiler.Ast.EntityDecl! Owner, Koine.Compiler.Ast.Member! List, Koine.Compiler.Ast.EntityDecl! Root) -> void
+Koine.Compiler.Ast.ChildEntity.Deconstruct(out Koine.Compiler.Ast.EntityDecl! Entity, out Koine.Compiler.Ast.EntityDecl! Owner, out Koine.Compiler.Ast.Member! List, out Koine.Compiler.Ast.EntityDecl! Root) -> void
+Koine.Compiler.Ast.ChildEntity.Entity.get -> Koine.Compiler.Ast.EntityDecl!
+Koine.Compiler.Ast.ChildEntity.Entity.init -> void
+Koine.Compiler.Ast.ChildEntity.Equals(Koine.Compiler.Ast.ChildEntity? other) -> bool
+Koine.Compiler.Ast.ChildEntity.List.get -> Koine.Compiler.Ast.Member!
+Koine.Compiler.Ast.ChildEntity.List.init -> void
+Koine.Compiler.Ast.ChildEntity.Owner.get -> Koine.Compiler.Ast.EntityDecl!
+Koine.Compiler.Ast.ChildEntity.Owner.init -> void
+Koine.Compiler.Ast.ChildEntity.Root.get -> Koine.Compiler.Ast.EntityDecl!
+Koine.Compiler.Ast.ChildEntity.Root.init -> void
+Koine.Compiler.Ast.ChildFinderField
+Koine.Compiler.Ast.ChildFinderField.<Clone>$() -> Koine.Compiler.Ast.ChildFinderField!
+Koine.Compiler.Ast.ChildFinderField.Child.get -> Koine.Compiler.Ast.ChildEntity!
+Koine.Compiler.Ast.ChildFinderField.Child.init -> void
+Koine.Compiler.Ast.ChildFinderField.ChildFinderField(Koine.Compiler.Ast.ChildEntity! Child, Koine.Compiler.Ast.Member? Member) -> void
+Koine.Compiler.Ast.ChildFinderField.Deconstruct(out Koine.Compiler.Ast.ChildEntity! Child, out Koine.Compiler.Ast.Member? Member) -> void
+Koine.Compiler.Ast.ChildFinderField.Equals(Koine.Compiler.Ast.ChildFinderField? other) -> bool
+Koine.Compiler.Ast.ChildFinderField.Member.get -> Koine.Compiler.Ast.Member?
+Koine.Compiler.Ast.ChildFinderField.Member.init -> void
+Koine.Compiler.Ast.ChildStmt
+Koine.Compiler.Ast.ChildStmt.Args.get -> System.Collections.Generic.IReadOnlyList<Koine.Compiler.Ast.EmitArg!>!
+Koine.Compiler.Ast.ChildStmt.Args.init -> void
+Koine.Compiler.Ast.ChildStmt.ChildStmt(Koine.Compiler.Ast.ChildStmt! original) -> void
+Koine.Compiler.Ast.ChildStmt.ChildStmt(string! Field, System.Collections.Generic.IReadOnlyList<Koine.Compiler.Ast.EmitArg!>! Args, string? Message) -> void
+Koine.Compiler.Ast.ChildStmt.Deconstruct(out string! Field, out System.Collections.Generic.IReadOnlyList<Koine.Compiler.Ast.EmitArg!>! Args, out string? Message) -> void
+Koine.Compiler.Ast.ChildStmt.Field.get -> string!
+Koine.Compiler.Ast.ChildStmt.Field.init -> void
+Koine.Compiler.Ast.ChildStmt.Message.get -> string?
+Koine.Compiler.Ast.ChildStmt.Message.init -> void
+Koine.Compiler.Ast.ModelIndex.ChildEntitiesOf(string? context) -> System.Collections.Generic.IReadOnlyDictionary<string!, Koine.Compiler.Ast.ChildEntity!>!
+Koine.Compiler.Ast.ModelIndex.ChildEntityNamed(string? context, string! entityName) -> Koine.Compiler.Ast.ChildEntity?
+Koine.Compiler.Ast.ModelIndex.ChildIn(string? context, Koine.Compiler.Ast.EntityDecl! owner, string! field) -> Koine.Compiler.Ast.ChildEntity?
+Koine.Compiler.Ast.ModelIndex.ChildOf(string? context, Koine.Compiler.Ast.TypeRef? type) -> Koine.Compiler.Ast.ChildEntity?
+Koine.Compiler.Ast.ModelIndex.ChildrenOf(string? context, Koine.Compiler.Ast.EntityDecl! owner) -> System.Collections.Generic.IReadOnlyList<Koine.Compiler.Ast.ChildEntity!>!
+Koine.Compiler.Emit.EmitConstruct.ChildEntities = 15 -> Koine.Compiler.Emit.EmitConstruct
+abstract Koine.Compiler.Ast.ChildStmt.Operation.get -> string!
+abstract Koine.Compiler.Ast.ChildStmt.Operation.init -> void
+const Koine.Compiler.Ast.BuiltinOps.ChildAddOp = "add" -> string!
+const Koine.Compiler.Ast.BuiltinOps.ChildLookupOp = "withId" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.AmbiguousChildFinder = "KOI1812" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.ChildArgument = "KOI1804" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.ChildCommandOutsideOwner = "KOI1805" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.ChildEntitiesUnsupportedByTarget = "KOI1702" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.ChildFactoryNeedsId = "KOI1809" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.ChildHeldTwice = "KOI1806" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.ChildListAssigned = "KOI1808" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.ChildListForm = "KOI1807" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.ChildLookup = "KOI1811" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.ChildStatementOrder = "KOI1810" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.NotAChildList = "KOI1802" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.UnknownChildMember = "KOI1803" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.UnknownChildOperation = "KOI1801" -> string!
+override Koine.Compiler.Ast.ChildAdd.<Clone>$() -> Koine.Compiler.Ast.ChildAdd!
+override Koine.Compiler.Ast.ChildAdd.Equals(object? obj) -> bool
+override Koine.Compiler.Ast.ChildAdd.GetHashCode() -> int
+override Koine.Compiler.Ast.ChildAdd.Operation.get -> string!
+override Koine.Compiler.Ast.ChildAdd.Operation.init -> void
+override Koine.Compiler.Ast.ChildAdd.ToString() -> string!
+override Koine.Compiler.Ast.ChildCall.<Clone>$() -> Koine.Compiler.Ast.ChildCall!
+override Koine.Compiler.Ast.ChildCall.Equals(object? obj) -> bool
+override Koine.Compiler.Ast.ChildCall.GetHashCode() -> int
+override Koine.Compiler.Ast.ChildCall.Operation.get -> string!
+override Koine.Compiler.Ast.ChildCall.Operation.init -> void
+override Koine.Compiler.Ast.ChildCall.ToString() -> string!
+override Koine.Compiler.Ast.ChildEntity.Equals(object? obj) -> bool
+override Koine.Compiler.Ast.ChildEntity.GetHashCode() -> int
+override Koine.Compiler.Ast.ChildEntity.ToString() -> string!
+override Koine.Compiler.Ast.ChildFinderField.Equals(object? obj) -> bool
+override Koine.Compiler.Ast.ChildFinderField.GetHashCode() -> int
+override Koine.Compiler.Ast.ChildFinderField.ToString() -> string!
+override Koine.Compiler.Ast.ChildStmt.EqualityContract.get -> System.Type!
+override Koine.Compiler.Ast.ChildStmt.Equals(object? obj) -> bool
+override Koine.Compiler.Ast.ChildStmt.GetHashCode() -> int
+override Koine.Compiler.Ast.ChildStmt.PrintMembers(System.Text.StringBuilder! builder) -> bool
+override Koine.Compiler.Ast.ChildStmt.ToString() -> string!
+override abstract Koine.Compiler.Ast.ChildStmt.<Clone>$() -> Koine.Compiler.Ast.ChildStmt!
+override sealed Koine.Compiler.Ast.ChildAdd.Equals(Koine.Compiler.Ast.ChildStmt? other) -> bool
+override sealed Koine.Compiler.Ast.ChildCall.Equals(Koine.Compiler.Ast.ChildStmt? other) -> bool
+override sealed Koine.Compiler.Ast.ChildStmt.Equals(Koine.Compiler.Ast.CommandStmt? other) -> bool
+static Koine.Compiler.Ast.ChildAdd.operator !=(Koine.Compiler.Ast.ChildAdd? left, Koine.Compiler.Ast.ChildAdd? right) -> bool
+static Koine.Compiler.Ast.ChildAdd.operator ==(Koine.Compiler.Ast.ChildAdd? left, Koine.Compiler.Ast.ChildAdd? right) -> bool
+static Koine.Compiler.Ast.ChildCall.operator !=(Koine.Compiler.Ast.ChildCall? left, Koine.Compiler.Ast.ChildCall? right) -> bool
+static Koine.Compiler.Ast.ChildCall.operator ==(Koine.Compiler.Ast.ChildCall? left, Koine.Compiler.Ast.ChildCall? right) -> bool
+static Koine.Compiler.Ast.ChildEntity.operator !=(Koine.Compiler.Ast.ChildEntity? left, Koine.Compiler.Ast.ChildEntity? right) -> bool
+static Koine.Compiler.Ast.ChildEntity.operator ==(Koine.Compiler.Ast.ChildEntity? left, Koine.Compiler.Ast.ChildEntity? right) -> bool
+static Koine.Compiler.Ast.ChildFinderField.Matching(Koine.Compiler.Ast.AggregateDecl! aggregate, Koine.Compiler.Ast.Param! parameter, string? context, Koine.Compiler.Ast.ModelIndex! index) -> System.Collections.Generic.IReadOnlyList<Koine.Compiler.Ast.ChildFinderField!>!
+static Koine.Compiler.Ast.ChildFinderField.operator !=(Koine.Compiler.Ast.ChildFinderField? left, Koine.Compiler.Ast.ChildFinderField? right) -> bool
+static Koine.Compiler.Ast.ChildFinderField.operator ==(Koine.Compiler.Ast.ChildFinderField? left, Koine.Compiler.Ast.ChildFinderField? right) -> bool
+static Koine.Compiler.Ast.ChildStmt.operator !=(Koine.Compiler.Ast.ChildStmt? left, Koine.Compiler.Ast.ChildStmt? right) -> bool
+static Koine.Compiler.Ast.ChildStmt.operator ==(Koine.Compiler.Ast.ChildStmt? left, Koine.Compiler.Ast.ChildStmt? right) -> bool
+static Koine.Compiler.Emit.ExprDescriber.Describe(Koine.Compiler.Ast.ChildStmt! statement) -> string!
+virtual Koine.Compiler.Ast.ChildStmt.Equals(Koine.Compiler.Ast.ChildStmt? other) -> bool

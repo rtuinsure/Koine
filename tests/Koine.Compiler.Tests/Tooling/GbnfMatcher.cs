@@ -105,7 +105,8 @@ internal static class GbnfMatcher
             switch (node)
             {
                 case Lit lit:
-                    return pos < _tokens.Count && _tokens[pos].Kind == TokenKind.Exact && _tokens[pos].Text == lit.Text
+                    // A quoted word that is no keyword (`add`, `withId`) reads an identifier with that text.
+                    return pos < _tokens.Count && _tokens[pos].Kind is TokenKind.Exact or TokenKind.Identifier && _tokens[pos].Text == lit.Text
                         ? new HashSet<int> { pos + 1 }
                         : new HashSet<int>();
 

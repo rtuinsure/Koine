@@ -44,6 +44,16 @@ public static class BuiltinOps
     public static readonly IReadOnlySet<string> CollectionElementCallOps =
         new HashSet<string>(StringComparer.Ordinal) { "contains" };
 
+    /// <summary>
+    /// The one child entity with an id, in a list of child entities: <c>terms.withId(term)</c>. The same
+    /// word finds the child a command changes (<see cref="ChildCall"/>). There is no value when the list
+    /// holds no such child, so an emitter must refuse the read, not give an absent one.
+    /// </summary>
+    public const string ChildLookupOp = "withId";
+
+    /// <summary>The word that adds a child entity to a list (<see cref="ChildAdd"/>). A statement only, not an expression.</summary>
+    public const string ChildAddOp = "add";
+
     // ---- Nullary value builtins (bare identifiers) ------------------------
 
     /// <summary>
@@ -70,7 +80,8 @@ public static class BuiltinOps
         StringCallOps.Contains(name)
         || CollectionPredicateOps.Contains(name)
         || CollectionAggregateOps.Contains(name)
-        || CollectionElementCallOps.Contains(name);
+        || CollectionElementCallOps.Contains(name)
+        || name == ChildLookupOp;
 
     /// <summary>A call op whose single argument is a lambda selector/predicate.</summary>
     public static bool TakesLambda(string name) =>

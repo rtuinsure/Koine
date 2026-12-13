@@ -612,11 +612,13 @@ public sealed class SemanticValidator
             case EntityDecl e:
                 EntityBehaviorValidator.ValidateIdentityStrategy(e, diagnostics);
                 EntityBehaviorValidator.ValidateIdentityHashCompatibility(e, index, resolver.Context, diagnostics);
-                ReportGeneratedMemberCollisions(e.Members, new HashSet<string>(EntityBehaviorValidator.GeneratedMemberNamesFor(e), StringComparer.Ordinal), "entity", diagnostics);
+                ReportGeneratedMemberCollisions(e.Members, new HashSet<string>(EntityBehaviorValidator.GeneratedMemberNamesFor(e, index, resolver.Context), StringComparer.Ordinal), "entity", diagnostics);
                 IReadOnlySet<string> entitySpecs = SpecNames(index, e.Name);
                 ValidateMembersAndInvariants(e.Members, e.Invariants, index, resolver, enumMembers, diagnostics, entitySpecs);
                 EntityBehaviorValidator.ValidateStates(e, index, resolver, enumMembers, diagnostics);
-                // Events may be emitted only from a standalone entity or the aggregate root.
+                // Events may be emitted only from a standalone entity or the aggregate root. A child entity
+                // declared beside its aggregate is inside it all the same: the root records its events.
+                aggregateRoot ??= index.ChildEntityNamed(resolver.Context, e.Name)?.Root.Name;
                 var emitAllowed = aggregateRoot is null || aggregateRoot == e.Name;
                 // `publish` is deliberately STRICTER than `emit` (R19): the enclosing aggregate root
                 // is passed through so KOI1422 can also reject a standalone entity, which has no

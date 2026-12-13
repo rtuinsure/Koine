@@ -19,7 +19,7 @@ internal sealed class LinqUsageVisitor : ExprVisitor<bool>
     private LinqUsageVisitor() { }
 
     protected override bool VisitCall(CallExpr n) =>
-        BuiltinOps.TakesLambda(n.Method) || n.Method is "contains" or "append" or "updateWhere" or "withId" or "with"
+        BuiltinOps.TakesLambda(n.Method) || n.Method is "contains" or BuiltinOps.ChildLookupOp
         || Visit(n.Target) || n.Args.Any(Visit);
 
     protected override bool VisitLambda(LambdaExpr n) => Visit(n.Body);

@@ -980,28 +980,44 @@ public sealed class KoineModelBuilderVisitor : KoineParserBaseVisitor<object?>
 
         if (ctx.childAdd() is { } add)
         {
+            // Any name can be missing from a recovered (error) parse; the syntax error is reported elsewhere.
             return new ChildAdd(
-                add.softName(0).GetText(), add.typeName().GetText(), add.softName(2).GetText(),
-                BuildArgs(add.emitArgList()), MessageOf(add.StringLiteral())) { Span = SpanOf(add) };
+                Text(add.softName(0)), Text(add.typeName()), Text(add.softName(2)),
+                BuildArgs(add.emitArgList()), MessageOf(add.StringLiteral()))
+            {
+                Operation = Text(add.softName(1)),
+                Span = SpanOf(add)
+            };
         }
 
         if (ctx.childCall() is { } child)
         {
             return new ChildCall(
-                child.softName(0).GetText(), BuildExpression(child.expression()), child.softName(2).GetText(),
-                BuildArgs(child.emitArgList()), MessageOf(child.StringLiteral())) { Span = SpanOf(child) };
+                Text(child.softName(0)), BuildExpression(child.expression()), Text(child.softName(2)),
+                BuildArgs(child.emitArgList()), MessageOf(child.StringLiteral()))
+            {
+                Operation = Text(child.softName(1)),
+                Span = SpanOf(child)
+            };
         }
 
-        List<EmitArg> BuildArgs(KoineParser.EmitArgListContext? list) =>
-            list is null ? [] : [.. list.emitArg().Select(a => new EmitArg(a.softName()?.GetText() ?? string.Empty, BuildExpression(a.expression())) { Span = SpanOf(a) })];
-
-        string? MessageOf(ITerminalNode? text) => text is null ? null : UnescapeString(StripQuotes(text.GetText()));
-
+        // A transition, or what is left of a statement the parser could not tell apart.
         KoineParser.TransitionContext? transition = ctx.transition();
-        return new Transition(transition.softName().GetText(), BuildExpression(transition.expression()))
+        return new Transition(
+            Text(transition?.softName()) is { Length: > 0 } field ? field : ctx.Start?.Text ?? string.Empty,
+            BuildExpression(transition?.expression()))
         {
-            Span = SpanOf(transition)
+            Span = SpanOf((ParserRuleContext?)transition ?? ctx)
         };
+
+        static string Text(IParseTree? name) => name?.GetText() ?? string.Empty;
+
+        string? MessageOf(ITerminalNode? text) =>
+            text is null ? null : UnescapeString(StripQuotes(text.GetText()));
+
+        List<EmitArg> BuildArgs(KoineParser.EmitArgListContext? list) => list is null
+            ? []
+            : [.. list.emitArg().Select(a => new EmitArg(Text(a.softName()), BuildExpression(a.expression())) { Span = SpanOf(a) })];
     }
 
     private AggregateDecl BuildAggregate(KoineParser.AggregateDeclContext ctx)
@@ -1360,11 +1376,7 @@ public sealed class KoineModelBuilderVisitor : KoineParserBaseVisitor<object?>
     private Expr BuildExpression(KoineParser.ExpressionContext? ctx) =>
         // On a recovered (error) parse a required expression can be absent; yield a placeholder
         // empty identifier rather than throwing. The syntax error is reported elsewhere.
-        ctx is null ? new IdentifierExpr(string.Empty)
-        // TRIAL: `t with a = e` is kept as a call, `t.with(a => e)`, so no visitor needs a new node.
-        : ctx.WITH() is null ? BuildLet(ctx.letExpr())
-        : new CallExpr(BuildLet(ctx.letExpr()), "with",
-            [.. ctx.withField().Select(f => new LambdaExpr(f.softName().GetText(), BuildGuard(f.guardExpr())) { Span = SpanOf(f) })]) { Span = SpanOf(ctx) };
+        ctx is null ? new IdentifierExpr(string.Empty) : BuildLet(ctx.letExpr());
 
     private Expr BuildLet(KoineParser.LetExprContext? ctx)
     {

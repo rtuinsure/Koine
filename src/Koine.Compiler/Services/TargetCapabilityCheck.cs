@@ -10,7 +10,8 @@ namespace Koine.Compiler.Services;
 /// <see cref="DiagnosticCodes.ConstructUnsupportedByTarget"/> warning per occurrence, with the
 /// declaration's source span (issue #2221, ADR 0033). Option-driven constructs (a <c>--layers</c>
 /// value, the layout, reference-only, source maps) have no source, so they carry
-/// <see cref="SourceSpan.None"/>.
+/// <see cref="SourceSpan.None"/>. Child entities are the exception (ADR 0035): a command that leaves
+/// such a statement out is a wrong command, so the target refuses the model with an error (KOI1702).
 /// </summary>
 internal static class TargetCapabilityCheck
 {
@@ -46,6 +47,21 @@ internal static class TargetCapabilityCheck
 
         foreach (var ctx in model.Contexts)
         {
+            if (unsupported.Contains(EmitConstruct.ChildEntities))
+            {
+                VisitChildEntities(ctx, (what, span) => diagnostics.Add(Diagnostic.Error(
+                    DiagnosticCodes.ChildEntitiesUnsupportedByTarget,
+                    $"The '{target}' target cannot {what} yet, so it cannot generate this model (see the target feature matrix).",
+                    span) with
+                {
+                    Properties = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["construct"] = nameof(EmitConstruct.ChildEntities),
+                        ["target"] = target,
+                    },
+                }));
+            }
+
             VisitTypes(ctx.Types, Report);
 
             foreach (var spec in ctx.Specs)
@@ -94,6 +110,28 @@ internal static class TargetCapabilityCheck
         }
 
         return diagnostics;
+    }
+
+    /// <summary>Every place that adds a child entity, finds one by its id, or changes one.</summary>
+    private static void VisitChildEntities(KoineNode node, Action<string, SourceSpan> report)
+    {
+        switch (node)
+        {
+            case ChildAdd add:
+                report($"add a child entity '{add.EntityName}' to '{add.Field}'", add.Span);
+                break;
+            case ChildCall call:
+                report($"run '{call.CommandName}' of a child entity in '{call.Field}'", call.Span);
+                break;
+            case CallExpr { Method: BuiltinOps.ChildLookupOp } lookup:
+                report("find a child entity by its id", lookup.Span);
+                break;
+        }
+
+        foreach (var child in ChildNodes.Of(node))
+        {
+            VisitChildEntities(child, report);
+        }
     }
 
     private static void VisitTypes(IReadOnlyList<TypeDecl> types, Action<EmitConstruct, string, SourceSpan> report)

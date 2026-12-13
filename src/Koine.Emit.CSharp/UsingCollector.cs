@@ -29,12 +29,13 @@ internal sealed class UsingCollector
         {
             "Guid", "DateTimeOffset", "TimeSpan", "IEquatable", "new HashCode(", "HashCode.Combine",
             "IComparable", ": Exception", "ArgumentOutOfRangeException", "ArgumentNullException",
-            "InvalidOperationException", "[Obsolete("
+            "InvalidOperationException", "[Obsolete(", "Action Remember("
         }),
         new("System.Collections.Generic", new[]
         {
             "IEnumerable<", "IReadOnlyList<", "List<", "IReadOnlySet<", "HashSet<",
-            "IReadOnlyDictionary<", "Dictionary<", "EqualityComparer<"
+            "IReadOnlyDictionary<", "Dictionary<", "EqualityComparer<",
+            "ReferenceEqualityComparer"
         }),
         // Read-only collection wrappers exposed by entity/VO constructors (ReadOnlySet<T>,
         // ReadOnlyDictionary<K,V>). Lists use List<T>.AsReadOnly(), which needs no extra using.

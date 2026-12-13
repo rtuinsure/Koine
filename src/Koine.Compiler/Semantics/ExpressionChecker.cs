@@ -1116,9 +1116,9 @@ internal sealed class ExpressionChecker
                 $"optional value may be null; guard with isPresent or use '??' before '.{op}'", call);
         }
 
-        if (op is "append" or "updateWhere" or "with" or "withId")
+        if (op == BuiltinOps.ChildLookupOp)
         {
-            CheckListChange(call, target, scope);
+            CheckChildLookup(call, target, scope);
         }
         else if (BuiltinOps.TakesLambda(op))
         {
@@ -1189,63 +1189,64 @@ internal sealed class ExpressionChecker
         }
     }
 
-    /// <summary>TRIAL (route B): <c>append(x)</c>, <c>updateWhere(p, f)</c> and <c>t with field = e</c>.</summary>
-    private void CheckListChange(CallExpr call, TypeRef? target, TypeScope scope)
+    /// <summary><c>terms.withId(term)</c>: the list holds child entities, and the argument is an id of theirs.</summary>
+    private void CheckChildLookup(CallExpr call, TypeRef? target, TypeScope scope)
     {
+        if (call.Args is not [not LambdaExpr])
+        {
+            Report(DiagnosticCodes.ChildLookup, $"'{call.Method}' takes one id", call);
+            return;
+        }
+
         if (target is null)
-        {
-            return;
-        }
-
-        if (call.Method == "with")
-        {
-            if (!_index.TryGetDecl(_resolver.Context, target.Name, out TypeDecl decl) || decl is not ValueObjectDecl value)
-            {
-                Report(DiagnosticCodes.OperationArgument, $"'with' copies a value object, not '{target.Name}'", call);
-                return;
-            }
-
-            var names = SemanticValidator.MemberNameSet(value.Members);
-            foreach (LambdaExpr field in call.Args.Cast<LambdaExpr>())
-            {
-                if (value.Members.FirstOrDefault(m => m.Name == field.Parameter) is not { } member || MemberAnalysis.IsDerived(member, names))
-                {
-                    Report(DiagnosticCodes.OperationArgument, $"'{field.Parameter}' is not a stored field of '{value.Name}'", call);
-                    continue;
-                }
-
-                CheckInitializationValue(field.Body, member.Type, member.Name, scope);
-            }
-
-            return;
-        }
-
-        if (TypeResolver.ElementOf(target) is not { } element)
-        {
-            Report(DiagnosticCodes.CollectionOperationOnNonCollection, $"'{call.Method}' cannot be applied to '{target.Name}'", call);
-            return;
-        }
-
-        if (call.Method == "append" && call.Args is [not LambdaExpr] && call.Args[0] is var added)
-        {
-            Check(added, scope);
-            if (_resolver.Infer(added, scope) is { } type && !Compatible(type, element))
-            {
-                Report(DiagnosticCodes.OperationArgument, $"'append' expects a '{element.Name}', but got '{type.Name}'", call);
-            }
-        }
-        else if (call.Method == "withId" && call.Args is [not LambdaExpr])
         {
             Check(call.Args[0], scope);
         }
-        else if (call.Method == "updateWhere" && call.Args is [LambdaExpr where, LambdaExpr change])
+        else if (_index.ChildOf(_resolver.Context, target) is { } child)
         {
-            Check(where.Body, scope.With(where.Parameter, KoineType.From(element, _index)));
-            Check(change.Body, scope.With(change.Parameter, KoineType.From(element, _index)));
+            CheckChildId(call.Args[0], child.Entity, scope);
         }
         else
         {
-            Report(DiagnosticCodes.OperationArgument, $"wrong arguments for '{call.Method}'", call);
+            Check(call.Args[0], scope);
+            Report(DiagnosticCodes.ChildLookup,
+                $"'{call.Method}' finds a child entity by its id, and '{FullName(target)}' is not a list of an aggregate's child entities", call);
+        }
+    }
+
+    /// <summary>Checks the expression that says which child is meant: a <paramref name="child"/> id, always there.</summary>
+    public void CheckChildId(Expr id, EntityDecl child, TypeScope scope)
+    {
+        Check(id, scope);
+        if (_resolver.Infer(id, scope) is not { } type)
+        {
+            return;
+        }
+
+        if (type.Name != child.IdentityName)
+        {
+            Report(DiagnosticCodes.ChildLookup, $"a '{child.Name}' is found by a '{child.IdentityName}', not by a '{FullName(type)}'", id);
+        }
+        else if (IsUnguardedOptional(id, type, scope))
+        {
+            Report(DiagnosticCodes.ChildLookup, $"the id of the '{child.Name}' to find may be absent; guard it with isPresent or use '??'", id);
+        }
+    }
+
+    /// <summary>Validates a value given to a parameter of a child entity's <c>create</c> or command.</summary>
+    public void CheckChildArg(Expr value, Param parameter, string operation, TypeScope scope)
+    {
+        Check(value, scope, parameter.Type);
+        TypeRef? type = ResolveEnumOperand(value, parameter.Type, scope) ?? EffectiveType(value, scope);
+        if (type is { IsOptional: true } && !parameter.Type.IsOptional)
+        {
+            Report(DiagnosticCodes.ChildArgument,
+                $"'{parameter.Name}' of '{operation}' is not optional, but the value may be absent", value);
+        }
+        else if (type is not null && !Assignable(type, parameter.Type))
+        {
+            Report(DiagnosticCodes.ChildArgument,
+                $"'{parameter.Name}' of '{operation}' takes '{FullName(parameter.Type)}', but the value is '{FullName(type)}'", value);
         }
     }
 

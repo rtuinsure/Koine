@@ -36,6 +36,7 @@ internal sealed class PerContextAnalyzer : IModelAnalyzer
                 SemanticValidator.ValidateType(type, index, resolver, enumMembers, diagnostics);
             }
 
+            ChildEntityValidator.Validate(ctx, index, diagnostics);
             SemanticValidator.ValidateSpecs(ctx, index, resolver, enumMembers, diagnostics);
             SemanticValidator.ValidateServices(ctx, index, resolver, enumMembers, diagnostics);
             SemanticValidator.ValidatePolicies(ctx, index, resolver, enumMembers, diagnostics);

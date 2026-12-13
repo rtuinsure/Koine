@@ -556,16 +556,40 @@ public sealed record RequiresClause(Expr Condition, string? Message) : CommandSt
 public sealed record Transition(string Field, Expr Value) : CommandStmt;
 
 /// <summary>
-/// TRIAL: adds a child entity, made by the child's own factory, to a list the entity owns:
-/// <c>Field.add(Entity.Factory(name: value, ...))</c>. Refused when the list holds the id already.
+/// A statement that changes the child entities an entity holds in its <c>List&lt;Child&gt;</c> member
+/// <paramref name="Field"/>. The arguments are named, as an <see cref="EmitClause"/>'s are, and
+/// <paramref name="Message"/> is the rule the command is refused with, or null for a synthesized one.
 /// </summary>
-public sealed record ChildAdd(string Field, string EntityName, string FactoryName, IReadOnlyList<EmitArg> Args, string? Message) : CommandStmt;
+public abstract record ChildStmt(string Field, IReadOnlyList<EmitArg> Args, string? Message) : CommandStmt
+{
+    /// <summary>
+    /// The word written after <c>Field.</c>. The grammar takes any name there, so that neither word is
+    /// a keyword; the validator refuses one that is not the statement's own (KOI1801).
+    /// </summary>
+    public abstract string Operation { get; init; }
+}
 
 /// <summary>
-/// TRIAL: runs a command of the one child entity with an id:
+/// Adds a child entity, made by the child's own factory, to the list:
+/// <c>Field.add(Entity.Factory(name: value, ...)) "Message"</c>. Refused when the list holds the id already.
+/// </summary>
+public sealed record ChildAdd(string Field, string EntityName, string FactoryName, IReadOnlyList<EmitArg> Args, string? Message)
+    : ChildStmt(Field, Args, Message)
+{
+    /// <inheritdoc />
+    public override string Operation { get; init; } = BuiltinOps.ChildAddOp;
+}
+
+/// <summary>
+/// Runs a command of the one child entity with an id:
 /// <c>Field.withId(Id).Command(name: value, ...) "Message"</c>. Refused when the list holds none.
 /// </summary>
-public sealed record ChildCall(string Field, Expr Id, string CommandName, IReadOnlyList<EmitArg> Args, string? Message) : CommandStmt;
+public sealed record ChildCall(string Field, Expr Id, string CommandName, IReadOnlyList<EmitArg> Args, string? Message)
+    : ChildStmt(Field, Args, Message)
+{
+    /// <inheritdoc />
+    public override string Operation { get; init; } = BuiltinOps.ChildLookupOp;
+}
 
 /// <summary>
 /// A factory field initialization: <c>Field &lt;- Value</c>, supplying a member's

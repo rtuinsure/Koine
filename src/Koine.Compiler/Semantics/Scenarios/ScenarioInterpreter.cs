@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Koine.Compiler.Ast;
+using Koine.Compiler.Emit;
 using Koine.Compiler.Formatting;
 
 namespace Koine.Compiler.Semantics.Scenarios;
@@ -287,6 +288,13 @@ internal sealed class ScenarioInterpreter
                         steps.Add(new ScenarioStep.Transition(t.Field, from, next.Display(), IsInitialization: false));
                         break;
                     }
+
+                // This interpreter follows one object, so it does not run a child entity's command. What the
+                // list then holds is not known, and whatever reads it says so instead of being guessed.
+                case ChildStmt child:
+                    env[child.Field] = new ScenarioValue.Unknown($"'{child.Field}' was changed by '{ExprDescriber.Describe(child)}'");
+                    _notes.Add($"'{ExprDescriber.Describe(child)}' was not run: a preview does not follow a child entity's commands.");
+                    break;
 
                 case Initialization init:
                     {

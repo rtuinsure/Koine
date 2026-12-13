@@ -1207,6 +1207,14 @@ internal sealed class ScenarioExecutor
                         IsInitialization: false));
                     break;
 
+                case ChildStmt child:
+                    steps.Add(new ScenarioStep.Transition(
+                        child.Field,
+                        before.GetValueOrDefault(child.Field, "∅"),
+                        after.GetValueOrDefault(child.Field, "∅"),
+                        IsInitialization: false));
+                    break;
+
                 case Initialization init:
                     steps.Add(new ScenarioStep.Transition(
                         init.Field, From: null, after.GetValueOrDefault(init.Field, "∅"), IsInitialization: true));
@@ -1497,6 +1505,20 @@ internal sealed class ScenarioExecutor
                         t.Field,
                         before.GetValueOrDefault(t.Field, "∅"),
                         after.GetValueOrDefault(t.Field, "∅"),
+                        IsInitialization: false));
+                    mutated = true;
+                    break;
+
+                case ChildStmt child when child.Message == rule:
+                    // No child entity has the id, or one that is added has an id that is there already.
+                    steps.Add(new ScenarioStep.Precondition(rule, ExprDescriber.Describe(child), CheckOutcome.Failed));
+                    return new ViolationWalk(steps, ViolationSource.Precondition, mutated, string.Empty);
+
+                case ChildStmt child:
+                    steps.Add(new ScenarioStep.Transition(
+                        child.Field,
+                        before.GetValueOrDefault(child.Field, "∅"),
+                        after.GetValueOrDefault(child.Field, "∅"),
                         IsInitialization: false));
                     mutated = true;
                     break;

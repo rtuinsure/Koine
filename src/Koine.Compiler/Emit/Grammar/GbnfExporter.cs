@@ -103,7 +103,11 @@ public static class GbnfExporter
         // (req_ws "when" req_ws expression)?: when present, ident→"when"→expression is word→word.
         ("state-rule", "ident (ws \"->\" ws ident (ws \",\" ws ident)*)? (req_ws \"when\" req_ws expression)?"),
         ("command-decl", "\"command\" req_ws ident (ws \"(\" ws param-list? ws \")\")? (ws \":\" ws type-ref)? ws \"{\" ws (command-stmt ws)* \"}\""),
-        ("command-stmt", "requires-clause | result-clause | transition | emit-clause | publish-clause"),
+        ("command-stmt", "requires-clause | result-clause | child-add | child-call | transition | emit-clause | publish-clause"),
+        // The parser takes any word for the operation and the validator refuses the rest (KOI1801); a
+        // sampler is only offered the two there are.
+        ("child-add", "soft-name ws \".\" ws \"add\" ws \"(\" ws type-name ws \".\" ws soft-name ws \"(\" ws emit-arg-list? ws \")\" ws \")\" (ws string)?"),
+        ("child-call", "soft-name ws \".\" ws \"withId\" ws \"(\" ws expression ws \")\" ws \".\" ws soft-name ws \"(\" ws emit-arg-list? ws \")\" (ws string)?"),
         ("requires-clause", "\"requires\" req_ws expression (ws string)?"),
         ("result-clause", "\"result\" req_ws expression"),
         ("transition", "soft-name ws \"->\" ws expression"),

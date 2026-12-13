@@ -18,10 +18,18 @@ internal static class EntityBehaviorValidator
     /// integration-event API when it publishes. Shape-gated exactly like the emitter's
     /// <c>EmitsEvents</c>/<c>PublishesEvents</c> (CSharpEmitter.cs) - keep the two in sync - so a name is
     /// reserved only when it would really collide. Case-insensitive: every guard compares PascalCased names.
+    /// An entity that holds child entities, or is one, also gets what puts it back when a command is
+    /// refused (<c>Remember</c>) and the key its children's commands ask for (<c>ChildKey</c>).
     /// </summary>
-    internal static HashSet<string> GeneratedMemberNamesFor(EntityDecl entity)
+    internal static HashSet<string> GeneratedMemberNamesFor(EntityDecl entity, ModelIndex index, string? context)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Id", "Equals", "GetHashCode" };
+        if (index.ChildEntityNamed(context, entity.Name) is not null || index.ChildrenOf(context, entity).Count > 0)
+        {
+            names.Add("Remember");
+            names.Add("ChildKey");
+        }
+
         if (entity.Commands.SelectMany(c => c.Body).OfType<EmitClause>().Any()
             || entity.Factories.SelectMany(f => f.Body).OfType<EmitClause>().Any())
         {
@@ -84,7 +92,7 @@ internal static class EntityBehaviorValidator
         // members (properties) emit Pascal/camel-cased C# identifiers; a clash there
         // produces uncompilable output (CS0102/CS0111).
         var seenCommands = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var propertyNames = GeneratedMemberNamesFor(entity);
+        var propertyNames = GeneratedMemberNamesFor(entity, index, resolver.Context);
         foreach (var m in entity.Members)
         {
             propertyNames.Add(m.Name);
@@ -168,8 +176,8 @@ internal static class EntityBehaviorValidator
                         }
                         break;
 
-                    case ChildAdd or ChildCall:
-                        ValidateChild(stmt, memberByName, resolver.Context, index, checker, scope, diagnostics);
+                    case ChildStmt child:
+                        ChildEntityValidator.ValidateStatement(child, entity, resolver.Context, index, checker, scope, diagnostics);
                         break;
 
                     case EmitClause emit:
@@ -215,6 +223,8 @@ internal static class EntityBehaviorValidator
                         break;
                 }
             }
+
+            ChildEntityValidator.ValidateOrder(cmd, diagnostics);
 
             // A command that declares a return type must hand a value back: exactly one
             // `result` clause is required (zero is a missing return, validated here; >1 is
@@ -277,7 +287,7 @@ internal static class EntityBehaviorValidator
         // or an always-generated member (Id, the domain-event API, the integration-event
         // API a publishing root carries (R19), the value-equality members) — any of which
         // would yield uncompilable C# (CS0102/CS0111).
-        var reserved = GeneratedMemberNamesFor(entity);
+        var reserved = GeneratedMemberNamesFor(entity, index, resolver.Context);
         foreach (var m in entity.Members)
         {
             reserved.Add(m.Name);
@@ -369,14 +379,16 @@ internal static class EntityBehaviorValidator
                 // binds to that synthetic local (no generator is emitted, so no collision) — allow it.
                 // On a Guid identity the factory still mints `var id = <Id>.New();`, so an `id`
                 // parameter would collide; and a param named `id` whose type is not the identity type
-                // stays rejected everywhere.
-                // TRIAL: a Guid factory may be given its id too, as a parameter named `id` (a child's id is
-                // minted by whoever asks for it, so that an event or an answer can name it).
-                var isExplicitIdParameter =MemberAnalysis.IsIdentityTypeRef(p.Type, entity.IdentityName);
+                // stays rejected everywhere. A child entity is always given its id this way (KOI1809), a
+                // Guid too: whoever adds it has to be able to name it afterwards.
+                var isExplicitIdParameter =
+                    (entity.IdStrategy != IdentityStrategy.Guid
+                        || (p.Name == "id" && index.ChildEntityNamed(resolver.Context, entity.Name) is not null))
+                    && MemberAnalysis.IsIdentityTypeRef(p.Type, entity.IdentityName);
                 if (string.Equals(p.Name, "id", StringComparison.OrdinalIgnoreCase) && !isExplicitIdParameter)
                 {
                     diagnostics.Add(Diagnostic.Error(DiagnosticCodes.ReservedFactoryParameter,
-                        $"factory parameter '{p.Name}' is reserved; the identity is generated automatically unless declared as an explicit parameter of type '{entity.IdentityName}' on a non-Guid identity", p.Span));
+                        $"factory parameter '{p.Name}' is reserved; the identity is generated automatically unless declared as an explicit parameter of type '{entity.IdentityName}' on a non-Guid identity or a child entity", p.Span));
                 }
             }
 
@@ -433,7 +445,7 @@ internal static class EntityBehaviorValidator
             {
                 if (!MemberAnalysis.IsDerived(m, memberNames)
                     && m.Initializer is null && !m.Type.IsOptional
-                    && index.ChildOf(resolver.Context, m.Type) is null // TRIAL: a list of children starts empty
+                    && index.ChildIn(resolver.Context, entity, m.Name) is null // a list of child entities starts empty
                     && !initialized.Contains(m.Name)
                     && !AnyParamAutoBinds(factory.Parameters, m))
                 {
@@ -442,52 +454,6 @@ internal static class EntityBehaviorValidator
                         factory.Span));
                 }
             }
-        }
-    }
-
-    /// <summary>TRIAL: a child statement names a list of child entities, and gives the child's factory or command what it takes.</summary>
-    private static void ValidateChild(
-        CommandStmt stmt, IReadOnlyDictionary<string, Member> members, string? context, ModelIndex index,
-        ExpressionChecker checker, TypeScope scope, List<Diagnostic> diagnostics)
-    {
-        void Error(string message) => diagnostics.Add(Diagnostic.Error(DiagnosticCodes.InvalidTransitionTarget, message, stmt.Span));
-
-        (string field, IReadOnlyList<EmitArg> args) = stmt is ChildAdd a ? (a.Field, a.Args) : (((ChildCall)stmt).Field, ((ChildCall)stmt).Args);
-        if (index.ChildOf(context, members.TryGetValue(field, out Member? member) ? member.Type : null) is not { } child)
-        {
-            Error($"'{field}' is not a list of child entities");
-            return;
-        }
-
-        IReadOnlyList<Param>? parameters = stmt is ChildAdd add
-            ? add.EntityName == child.Name ? child.Factories.FirstOrDefault(f => f.Name == add.FactoryName)?.Parameters : null
-            : child.Commands.FirstOrDefault(c => c.Name == ((ChildCall)stmt).CommandName)?.Parameters;
-        if (parameters is null)
-        {
-            Error($"'{child.Name}' has no such {(stmt is ChildAdd ? "create" : "command")}");
-            return;
-        }
-
-        if (stmt is ChildCall call)
-        {
-            checker.CheckEmitArg(call.Id, new TypeRef(child.IdentityName), child.Name, "id", scope);
-        }
-
-        foreach (Param p in parameters)
-        {
-            if (args.FirstOrDefault(x => x.Field == p.Name) is { } given)
-            {
-                checker.CheckEmitArg(given.Value, p.Type, child.Name, p.Name, scope);
-            }
-            else if (!p.Type.IsOptional)
-            {
-                Error($"'{p.Name}' is not given");
-            }
-        }
-
-        foreach (EmitArg extra in args.Where(x => parameters.All(p => p.Name != x.Field)))
-        {
-            Error($"'{extra.Field}' is not one of its parameters");
         }
     }
 

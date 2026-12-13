@@ -19,6 +19,18 @@ public sealed class ExprDescriber : ExprVisitor<string>
     /// <summary>A compact, target-agnostic rendering of an expression.</summary>
     public static string Describe(Expr e) => Instance.Visit(e);
 
+    /// <summary>A statement that adds or changes a child entity, as it is written, without its message.</summary>
+    public static string Describe(ChildStmt statement)
+    {
+        var args = string.Join(", ", statement.Args.Select(a => $"{a.Field}: {Describe(a.Value)}"));
+        return statement switch
+        {
+            ChildAdd add => $"{add.Field}.{add.Operation}({add.EntityName}.{add.FactoryName}({args}))",
+            ChildCall call => $"{call.Field}.{call.Operation}({Describe(call.Id)}).{call.CommandName}({args})",
+            _ => $"{statement.Field}.{statement.Operation}",
+        };
+    }
+
     protected override string VisitIdentifier(IdentifierExpr n) => n.Name;
 
     protected override string VisitLiteral(LiteralExpr n) =>

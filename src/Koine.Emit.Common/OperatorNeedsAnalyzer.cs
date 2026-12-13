@@ -250,6 +250,18 @@ internal static class OperatorNeedsAnalyzer
                                     yield return (arg.Value, cmdScope, ctx.Name);
                                 }
                             }
+                            else if (stmt is ChildStmt child)
+                            {
+                                foreach (EmitArg arg in child.Args)
+                                {
+                                    yield return (arg.Value, cmdScope, ctx.Name);
+                                }
+
+                                if (child is ChildCall call)
+                                {
+                                    yield return (call.Id, cmdScope, ctx.Name);
+                                }
+                            }
                             else if (stmt is PublishClause pub)
                             {
                                 // R19 — a `publish` payload is the same kind of expression site as an

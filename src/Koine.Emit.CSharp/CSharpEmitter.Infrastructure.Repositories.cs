@@ -42,6 +42,7 @@ public sealed partial class CSharpEmitter
         var set = Pluralize(rootName);
         IReadOnlyList<string> ops = agg.Repository?.Operations ?? DefaultRepositoryOps;
         IReadOnlyList<FinderDecl> finders = agg.Repository?.Finders ?? Array.Empty<FinderDecl>();
+        var hasChildren = emit.Index.ChildrenOf(context, root).Count > 0;
 
         var rootProps = new HashSet<string>(
             root.Members.Select(m => CSharpNaming.ToPascalCase(m.Name)), StringComparer.Ordinal) { "Id" };
@@ -70,7 +71,9 @@ public sealed partial class CSharpEmitter
 
         if (ops.Contains("update"))
         {
-            WriteSyncMutation(sb, set, "UpdateAsync", "Update", rootName);
+            // Update marks every row it reaches as changed, and takes a child entity that was just added for
+            // one the store has, since its id is set. A root the context already tracks needs no telling.
+            WriteSyncMutation(sb, set, "UpdateAsync", "Update", rootName, hasChildren ? NotTracked : null);
         }
 
         if (ops.Contains("remove"))
@@ -80,7 +83,7 @@ public sealed partial class CSharpEmitter
 
         foreach (FinderDecl finder in finders)
         {
-            WriteFinderImpl(sb, set, rootName, finder, rootProps, typeMapper);
+            WriteFinderImpl(sb, set, rootName, finder, rootProps, ChildFinderConditions(context, agg, finder.Parameters, emit.Index), typeMapper);
         }
 
         sb.Append("}\n");
@@ -88,19 +91,37 @@ public sealed partial class CSharpEmitter
         var body = sb.ToString();
         // Finder queries pull in EF's async LINQ operators; CRUD-only repositories need no EF using
         // (Find/Add/Update/Remove are DbSet instance methods). System.Linq follows the `.Where(` scan.
-        var requiredUsings = finders.Count > 0 ? RepositoryQueryUsings : Array.Empty<string>();
+        var requiredUsings = finders.Count > 0 || (hasChildren && ops.Contains("update")) ? RepositoryQueryUsings : Array.Empty<string>();
         return new EmittedFile(
             PathFor(emit, context, KindFolder.Infrastructure, $"{className}.cs"),
-            Assemble(emit, LayerNs(context, KindFolder.Infrastructure), body, usesLinq: body.Contains(".Where(", StringComparison.Ordinal), requiredUsings));
+            Assemble(emit, LayerNs(context, KindFolder.Infrastructure), body, usesLinq: body.Contains(".Where(", StringComparison.Ordinal) || body.Contains(".Any(", StringComparison.Ordinal), requiredUsings));
     }
 
-    /// <summary>Writes a synchronous mutating op (<c>Update</c>/<c>Remove</c>) returning a completed task.</summary>
-    private static void WriteSyncMutation(StringBuilder sb, string set, string method, string dbSetCall, string rootName)
+    /// <summary>The condition under which <c>Update</c> is called for an aggregate with child entities.</summary>
+    private const string NotTracked = "_context.Entry(aggregate).State == EntityState.Detached";
+
+    /// <summary>
+    /// Writes a synchronous mutating op (<c>Update</c>/<c>Remove</c>) returning a completed task, run only
+    /// under <paramref name="condition"/> when there is one.
+    /// </summary>
+    private static void WriteSyncMutation(StringBuilder sb, string set, string method, string dbSetCall, string rootName, string? condition = null)
     {
         sb.Append('\n');
         sb.Append(Indent).Append("public Task ").Append(method).Append('(').Append(rootName).Append(" aggregate, CancellationToken ct = default)\n");
         sb.Append(Indent).Append("{\n");
-        sb.Append(Indent).Append(Indent).Append("_context.").Append(set).Append('.').Append(dbSetCall).Append("(aggregate);\n");
+        var call = $"_context.{set}.{dbSetCall}(aggregate);";
+        if (condition is null)
+        {
+            WriteLine(sb, 2, call);
+        }
+        else
+        {
+            WriteLine(sb, 2, $"if ({condition})");
+            WriteLine(sb, 2, "{");
+            WriteLine(sb, 3, call);
+            WriteLine(sb, 2, "}\n");
+        }
+
         sb.Append(Indent).Append(Indent).Append("return Task.CompletedTask;\n");
         sb.Append(Indent).Append("}\n");
     }
@@ -108,10 +129,13 @@ public sealed partial class CSharpEmitter
     /// <summary>
     /// Writes a declarative finder as a convention-based EF Core query: each parameter that matches a
     /// root property (by PascalCase name) becomes an equality filter; a list finder returns
-    /// <c>ToListAsync</c>, a single finder <c>FirstOrDefaultAsync</c>. A parameter with no matching
+    /// <c>ToListAsync</c>, a single finder <c>FirstOrDefaultAsync</c>. One that names a child entity's
+    /// field instead filters on that (<paramref name="childConditions"/>). A parameter with no matching
     /// property is left in the signature for the developer to wire up (the generated query ignores it).
     /// </summary>
-    private void WriteFinderImpl(StringBuilder sb, string set, string rootName, FinderDecl finder, ISet<string> rootProps, CSharpTypeMapper typeMapper)
+    private void WriteFinderImpl(
+        StringBuilder sb, string set, string rootName, FinderDecl finder, ISet<string> rootProps,
+        IEnumerable<string> childConditions, CSharpTypeMapper typeMapper)
     {
         var isList = finder.ResultType.Name == ModelIndex.ListTypeName;
         var method = CSharpNaming.ToPascalCase(finder.Name) + "Async";
@@ -124,7 +148,8 @@ public sealed partial class CSharpEmitter
 
         var predicate = string.Join(" && ", finder.Parameters
             .Where(p => rootProps.Contains(CSharpNaming.ToPascalCase(p.Name)))
-            .Select(p => $"x.{CSharpNaming.ToPascalCase(p.Name)} == {CSharpNaming.ToCamelCase(p.Name)}"));
+            .Select(p => $"x.{CSharpNaming.ToPascalCase(p.Name)} == {CSharpNaming.ToCamelCase(p.Name)}")
+            .Concat(childConditions));
 
         sb.Append('\n');
         if (isList)
@@ -215,7 +240,8 @@ public sealed partial class CSharpEmitter
             sb.Append(Indent).Append(Indent).Append("=> _outbox.Add(integrationEvent);\n\n");
         }
 
-        WriteUnitOfWorkSave(sb, hasVersioned, publishesEvents);
+        WriteUnitOfWorkSave(sb, hasVersioned, publishesEvents,
+            movesVersions: VersionedRootsWithChildren(context, aggregates, emit.Index).Count > 0);
 
         sb.Append("}\n");
 
@@ -236,9 +262,12 @@ public sealed partial class CSharpEmitter
     /// Writes <c>SaveChangesAsync</c> across two independent axes: a publishing context first flushes
     /// its pending integration events to the outbox (so they persist in the same transaction), and a
     /// versioned context maps EF Core's <c>DbUpdateConcurrencyException</c> to the runtime
-    /// <c>ConcurrencyConflictException</c>. The flag-free case is a one-line passthrough.
+    /// <c>ConcurrencyConflictException</c>. The flag-free case is a one-line passthrough. When a versioned
+    /// aggregate has child entities, the context moves its version before the save
+    /// (<paramref name="movesVersions"/>) and the row that failed may be a child's: the version reported is
+    /// the one that was read, of the row's root.
     /// </summary>
-    private static void WriteUnitOfWorkSave(StringBuilder sb, bool hasVersioned, bool publishesEvents)
+    private static void WriteUnitOfWorkSave(StringBuilder sb, bool hasVersioned, bool publishesEvents, bool movesVersions)
     {
         // Simplest shape: no outbox flush and no concurrency mapping → a direct passthrough.
         if (!hasVersioned && !publishesEvents)
@@ -268,8 +297,10 @@ public sealed partial class CSharpEmitter
             sb.Append(Indent).Append(Indent).Append("}\n");
             sb.Append(Indent).Append(Indent).Append("catch (DbUpdateConcurrencyException ex)\n");
             sb.Append(Indent).Append(Indent).Append("{\n");
-            sb.Append(Indent).Append(Indent).Append(Indent).Append("var entry = ex.Entries[0];\n");
-            sb.Append(Indent).Append(Indent).Append(Indent).Append("var expected = (int)(entry.Property(\"Version\").CurrentValue ?? 0);\n");
+            sb.Append(Indent).Append(Indent).Append(Indent).Append("var entry = ")
+              .Append(movesVersions ? "_context.RootOf(ex.Entries[0])" : "ex.Entries[0]").Append(";\n");
+            sb.Append(Indent).Append(Indent).Append(Indent).Append("var expected = (int)(entry.Property(\"Version\").")
+              .Append(movesVersions ? "OriginalValue" : "CurrentValue").Append(" ?? 0);\n");
             sb.Append(Indent).Append(Indent).Append(Indent).Append("var databaseValues = await entry.GetDatabaseValuesAsync(ct);\n");
             sb.Append(Indent).Append(Indent).Append(Indent).Append("var actual = databaseValues is null ? 0 : (int)(databaseValues[\"Version\"] ?? 0);\n");
             sb.Append(Indent).Append(Indent).Append(Indent).Append("throw new ConcurrencyConflictException(entry.Metadata.DisplayName(), expected, actual);\n");

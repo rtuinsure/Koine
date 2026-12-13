@@ -258,6 +258,21 @@ public static class DiagnosticCodes
     // Raised by KoineCompiler for the target being built, from the emitter's own
     // IEmitter.UnsupportedConstructs declaration (issue #2221, ADR 0033).
     public const string ConstructUnsupportedByTarget = "KOI1701";
+    public const string ChildEntitiesUnsupportedByTarget = "KOI1702";
+
+    // ---- Child entities of an aggregate (KOI1800–1899) ---------------------
+    public const string UnknownChildOperation = "KOI1801";
+    public const string NotAChildList = "KOI1802";
+    public const string UnknownChildMember = "KOI1803";
+    public const string ChildArgument = "KOI1804";
+    public const string ChildCommandOutsideOwner = "KOI1805";
+    public const string ChildHeldTwice = "KOI1806";
+    public const string ChildListForm = "KOI1807";
+    public const string ChildListAssigned = "KOI1808";
+    public const string ChildFactoryNeedsId = "KOI1809";
+    public const string ChildStatementOrder = "KOI1810";
+    public const string ChildLookup = "KOI1811";
+    public const string AmbiguousChildFinder = "KOI1812";
 
     // ---- Extension manifests, koine-extension.json (KOI5000–5099) ---------
     // Raised by Extensions/ExtensionManifestValidator and ExtensionLoader (issue #1937), not by the
@@ -501,6 +516,22 @@ public static class DiagnosticCodes
 
             // ---- Target capabilities -----------------------------------------
             [ConstructUnsupportedByTarget] = D(ConstructUnsupportedByTarget, "The model uses a construct (or the build requests an option) that the chosen target cannot emit yet, so it is left out of the generated code; promote it to an error with --strict-target or diagnostics.KOI1701 = error.", DiagnosticCategory.Targets, DiagnosticSeverity.Warning),
+
+            [ChildEntitiesUnsupportedByTarget] = D(ChildEntitiesUnsupportedByTarget, "The model adds, finds or changes an aggregate's child entities, which the chosen target cannot emit yet; without them the generated code would not do what the model says, so nothing is generated.", DiagnosticCategory.Targets, DiagnosticSeverity.Error),
+
+            // ---- Child entities ----------------------------------------------
+            [UnknownChildOperation] = D(UnknownChildOperation, "A statement on a list of child entities is neither 'add' nor 'withId'.", DiagnosticCategory.Commands, DiagnosticSeverity.Error),
+            [NotAChildList] = D(NotAChildList, "A statement adds or changes a child entity in a field that is not a list of the aggregate's child entities.", DiagnosticCategory.Commands, DiagnosticSeverity.Error),
+            [UnknownChildMember] = D(UnknownChildMember, "A statement names a child entity type, 'create' or command that the list's child entity does not have.", DiagnosticCategory.Commands, DiagnosticSeverity.Error),
+            [ChildArgument] = D(ChildArgument, "An argument to a child entity's 'create' or command is missing, unknown, given twice, or of the wrong type.", DiagnosticCategory.Commands, DiagnosticSeverity.Error),
+            [ChildCommandOutsideOwner] = D(ChildCommandOutsideOwner, "A child entity's command or 'create' is exposed or run from outside the entity that holds it (by a policy, or a route of its own).", DiagnosticCategory.Commands, DiagnosticSeverity.Error),
+            [ChildHeldTwice] = D(ChildHeldTwice, "A child entity is held, or referred to directly, by more than its one list of one entity; or the root of an aggregate is held as a child entity.", DiagnosticCategory.References, DiagnosticSeverity.Error),
+            [ChildListForm] = D(ChildListForm, "A list of child entities is optional, or holds optional elements.", DiagnosticCategory.Declarations, DiagnosticSeverity.Error),
+            [ChildListAssigned] = D(ChildListAssigned, "A list of child entities is given a value directly, by a default, a 'create' or a transition.", DiagnosticCategory.Commands, DiagnosticSeverity.Error),
+            [ChildFactoryNeedsId] = D(ChildFactoryNeedsId, "A child entity's 'create' does not take the child's id as a parameter named 'id'.", DiagnosticCategory.Factories, DiagnosticSeverity.Error),
+            [ChildStatementOrder] = D(ChildStatementOrder, "A command that changes child entities does not state its 'requires' first, then its changes, then its 'emit', 'publish' and 'result'.", DiagnosticCategory.Commands, DiagnosticSeverity.Error),
+            [ChildLookup] = D(ChildLookup, "'withId' is applied to something other than a list of child entities, or is not given one id of that child entity.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
+            [AmbiguousChildFinder] = D(AmbiguousChildFinder, "A finder's parameter could mean a field of more than one child entity.", DiagnosticCategory.Declarations, DiagnosticSeverity.Error),
 
             // ---- Extension manifests -----------------------------------------
             [ExtensionIdMismatch] = D(ExtensionIdMismatch, "An extension manifest's 'id' is not lowercase kebab-case (^[a-z0-9][a-z0-9-]*$) or does not equal the extension's folder name.", DiagnosticCategory.Extensions, DiagnosticSeverity.Error),

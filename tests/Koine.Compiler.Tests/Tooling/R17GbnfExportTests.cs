@@ -285,11 +285,24 @@ public class R17GbnfExportTests
             .ShouldBeTrue("the exported GBNF must accept comma-separated members");
     }
 
+    [Theory]
+    [InlineData("lines.add(Line.open(id: line, count: 1 + n)) \"that line is there already\"", true)]
+    [InlineData("lines.withId(line).close()", true)]
+    [InlineData("lines.withId(line).close(now: now) \"no such line\"", true)]
+    [InlineData("lines.remove(line)", false)]
+    [InlineData("lines.add(Line)", false)]
+    public void Exported_grammar_has_the_statements_that_change_a_child_entity(string statement, bool accepted)
+    {
+        var source = "context C {\n  entity Order identified by OrderId {\n    lines: List<Line>\n    command change {\n      " + statement + "\n    }\n  }\n}\n";
+        GbnfMatcher.Accepts(GbnfExporter.Export(), source).ShouldBe(accepted);
+    }
+
     [Fact]
     public void Exported_grammar_rejects_a_foreign_token()
     {
         string gbnf = GbnfExporter.Export();
-        string good = File.ReadAllText(TestSupport.RepoPath("templates/starters/billing/billing.koi"));
+        // The mutation below looks for "\n"; a checkout on Windows has "\r\n".
+        string good = File.ReadAllText(TestSupport.RepoPath("templates/starters/billing/billing.koi")).ReplaceLineEndings("\n");
 
         // Control: the unmutated template is accepted (so the rejection below is meaningful,
         // not a matcher that rejects everything).

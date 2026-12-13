@@ -429,20 +429,14 @@ public sealed class TypeResolver
         {
             var op = n.Method;
 
-            // TRIAL (route B): each answers what it is given, changed.
-            if (op is "append" or "updateWhere" or "with")
+            if (op == BuiltinOps.ChildLookupOp)
             {
-                return Visit(n.Target);
-            }
-
-            if (op == "withId")
-            {
-                return Visit(n.Target).SequenceElement ?? ErrorType.Instance;
+                return Visit(n.Target).SequenceElement ?? ErrorType.Instance; // the one child with the id
             }
 
             if (BuiltinOps.StringCallOps.Contains(op))
             {
-                return Bool;         // startsWith/endsWith/contains
+                return Bool;          // startsWith/endsWith/contains
             }
 
             if (BuiltinOps.CollectionPredicateOps.Contains(op))

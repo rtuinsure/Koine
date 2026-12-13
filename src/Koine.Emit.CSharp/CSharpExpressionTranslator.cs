@@ -1389,33 +1389,15 @@ internal sealed class CSharpExpressionTranslator
                   .Append(").Distinct().Count() == ").Append(t).Append(".Count");
                 return;
 
-            // TRIAL: the one child with an id (route A), and a list or a value with a change (route B).
-            case "withId":
-                sb.Append(t).Append(".Single(c => c.Id == ").Append(Render(call.Args[0], mode)).Append(')');
-                return;
-            case "append":
-                sb.Append(t).Append(".Append(").Append(Render(call.Args[0], mode)).Append(").ToList()");
-                return;
-            case "updateWhere":
+            case BuiltinOps.ChildLookupOp:
             {
-                var where = RenderLambda(new CallExpr(call.Target, op, [call.Args[0]]), mode);
-                var change = RenderLambda(new CallExpr(call.Target, op, [call.Args[1]]), mode);
-                var arrow = change.IndexOf(" => ", StringComparison.Ordinal);
-                sb.Append(t).Append(".Select(").Append(change[..arrow]).Append(" => new[] { ").Append(change[..arrow]).Append(" }.Any(").Append(where)
-                  .Append(") ? ").Append(change[(arrow + 4)..]).Append(" : ").Append(change[..arrow]).Append(").ToList()");
-                return;
-            }
-            case "with":
-            {
-                if (_resolver.Infer(call.Target, EffectiveScope()) is not { } type || !_index.TryGetDecl(Context, type.Name, out TypeDecl decl) || decl is not ValueObjectDecl value)
-                {
-                    throw new NotSupportedException("'with' on what is not a value object");
-                }
-
-                var changes = call.Args.Cast<LambdaExpr>().ToDictionary(f => f.Parameter, f => f.Body, StringComparer.Ordinal);
-                sb.Append(CopyOf(value, t, m => changes.TryGetValue(m.Name, out Expr? given)
-                    ? TranslateTopLevel(given, mode, _index.Classify(Context, m.Type.Name) == TypeKind.Enum ? m.Type.Name : null)
-                    : null));
+                // There is no child to read when none has the id, which is the caller's mistake: it gets a
+                // domain error that says so, not LINQ's "Sequence contains no matching element".
+                var child = _resolver.Infer(call.Target, EffectiveScope())?.Element?.Name
+                    ?? throw new NotSupportedException($"'{op}' on something that is not a list of child entities");
+                sb.Append('(').Append(t).Append(".FirstOrDefault(held__ => held__.Id == ").Append(Render(call.Args[0], mode))
+                  .Append(") ?? throw new DomainInvariantViolationException(type: nameof(").Append(child)
+                  .Append("), rule: \"no ").Append(child).Append(" has that id\"))");
                 return;
             }
 
@@ -1435,28 +1417,6 @@ internal sealed class CSharpExpressionTranslator
                 // Unreachable for a validated model (every call is a builtin or a declared spec).
                 throw new NotSupportedException($"C# emitter has no lowering for call '{op}'.");
         }
-    }
-
-    /// <summary>
-    /// TRIAL: a value made again from another. The values in its lists are made again too: EF Core
-    /// deletes the rows of an owned value handed on to a new owner, and says nothing.
-    /// </summary>
-    private string CopyOf(ValueObjectDecl value, string source, Func<Member, string?> change, int depth = 0)
-    {
-        var names = value.Members.Select(m => m.Name).ToHashSet(StringComparer.Ordinal);
-        IEnumerable<string> args = value.Members.Where(m => !MemberAnalysis.IsDerived(m, names)).Select(m =>
-        {
-            var read = $"{source}.{CSharpNaming.ToPascalCase(m.Name)}";
-            var given = change(m);
-            if (CSharpEmitter.IsValueObjectList(m.Type, _index, Context) && _index.TryGetDecl(Context, m.Type.Element!.Name, out TypeDecl d) && d is ValueObjectDecl item)
-            {
-                read = $"{given ?? read}.Select(c{depth} => {CopyOf(item, $"c{depth}", _ => null, depth + 1)}).ToList()";
-                given = null;
-            }
-
-            return $"{CSharpNaming.ToCamelCase(m.Name)}: {given ?? read}";
-        });
-        return $"new {value.Name}({string.Join(", ", args)})";
     }
 
     private void WriteSum(CallExpr call, string target, NameMode mode, StringBuilder sb)

@@ -56,6 +56,12 @@ public enum EmitConstruct
 
     /// <summary>The <c>--source-maps</c> debug info [O07].</summary>
     SourceMaps,
+
+    /// <summary>
+    /// Adding, finding and changing an aggregate's child entities [T23]. The one construct a target
+    /// refuses the model over (KOI1702): a command that leaves such a statement out is a wrong command.
+    /// </summary>
+    ChildEntities,
 }
 
 /// <summary>Helpers for <see cref="EmitConstruct"/> declarations.</summary>

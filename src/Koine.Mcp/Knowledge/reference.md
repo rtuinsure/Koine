@@ -198,7 +198,8 @@ service operations.
 **Collections are immutable and there is NO append / concat operator.** `list + element` does not add
 an item — for a non-numeric element type it errors (`KOI0502`), and for a numeric one it may slip past
 validation yet emit non-compiling code. To change a collection field, assign a **whole** new collection:
-take a `List<T>` parameter and replace the field wholesale.
+take a `List<T>` parameter and replace the field wholesale. (A `List` of **child entities** is the exception:
+it is never assigned, and a command adds to it with `list.add(...)`; see Child entities.)
 
 ```koine
 // NOT supported:  toppings -> toppings + topping
@@ -250,6 +251,26 @@ command submit {
 - **Avoid naming a parameter the same as the field it assigns.** In `field -> param`, a parameter
   that shadows the field makes the right-hand side ambiguous; name it distinctly (e.g. a parameter
   `newToppings` assigning the field `toppings`).
+
+### Child entities (C# only)
+
+An entity held in a `List` by the root, or by another child, has its own id, states and commands, and is
+changed only through the entity that holds it:
+
+```koine
+command propose(term: TermId, startsOn: Instant) {
+  terms.add(Term.propose(id: term, startsOn: startsOn)) "that term is there already"
+}
+command start(term: TermId) {
+  terms.withId(term).start() "there is no such term"
+  startedOn -> terms.withId(term).startsOn   // reads a child; refused when there is none
+}
+```
+
+- The child's `create` takes its id: `create propose(id: TermId, …)`.
+- Arguments are named. Only one whose parameter is optional may be left out.
+- Write `requires` first, then the changes, then `emit`/`publish`/`result`. Only the root emits or publishes.
+- A child is in one list only. Refer to it from anywhere else by its id.
 
 <!-- topic: event -->
 ## Domain events (`event`) 

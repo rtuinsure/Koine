@@ -174,9 +174,10 @@ commandStmt    : requiresClause
                | resultClause
                ;
 
-// TRIAL (nested entities, route A): a command of an entity changes the child entities it owns.
-// `terms.add(Term.open(id: term, startsOn: start))` makes one with the child's own `create`;
-// `terms.withId(term).addEntry(entry: entry) "no such term"` finds one by its id and runs its command.
+// Child entities: a command changes the children its entity holds in a `List<Child>`.
+// `terms.add(Term.open(id: term)) "that term is there already"` makes one with the child's own `create`;
+// `terms.withId(term).start(entry: entry) "no such term"` finds one by its id and runs its command.
+// `add` and `withId` are ordinary names here, not keywords: the validator checks them (KOI1801).
 childAdd       : softName DOT softName LPAREN typeName DOT softName LPAREN emitArgList? RPAREN RPAREN StringLiteral? ;
 
 childCall      : softName DOT softName LPAREN expression RPAREN DOT softName LPAREN emitArgList? RPAREN StringLiteral? ;
@@ -257,17 +258,14 @@ typeRef        : ( typeName DOT )? typeName ( LT typeRef ( COMMA typeRef )? GT )
 softName       : Identifier | declKeyword | WHEN | IF | THEN | ELSE ;
 exprName       : Identifier | declKeyword | WHEN ;
 typeName       : Identifier | declKeyword ;
-declKeyword    : CONTEXT | VALUE | QUANTITY | ENTITY | AGGREGATE | ENUM | IDENTIFIED | BY | ROOT | COMMAND | REQUIRES | RESULT | EVENT | EMIT | STATES | CREATE | SPEC | ON | SERVICE | OPERATION | POLICY | AS | NATURAL | SEQUENCE | GUID | VERSIONED | REPOSITORY | OPERATIONS | FIND | USECASE | READMODEL | FROM | QUERY | IMPORT | MODULE | ACL | INTEGRATION | PUBLISH | PUBLISHES | SUBSCRIBES | VERSION | LET | IN | WITH ;
+declKeyword    : CONTEXT | VALUE | QUANTITY | ENTITY | AGGREGATE | ENUM | IDENTIFIED | BY | ROOT | COMMAND | REQUIRES | RESULT | EVENT | EMIT | STATES | CREATE | SPEC | ON | SERVICE | OPERATION | POLICY | AS | NATURAL | SEQUENCE | GUID | VERSIONED | REPOSITORY | OPERATIONS | FIND | USECASE | READMODEL | FROM | QUERY | IMPORT | MODULE | ACL | INTEGRATION | PUBLISH | PUBLISHES | SUBSCRIBES | VERSION | LET | IN ;
 
 invariant      : INVARIANT expression StringLiteral? ;
 
 // ---- Expression sublanguage (small, pure, no statements/IO) ----------------
 // Precedence climbs from lowest (when-guard) to highest (postfix/primary).
 
-expression     : letExpr ( WITH withField ( COMMA withField )* )? ;
-
-// TRIAL (nested entities, route B): `t with endsOn = end, total = t.total + amount`.
-withField      : softName ASSIGN guardExpr ;
+expression     : letExpr ;
 
 // R-let — expression-local bindings, the new lowest-precedence layer. The whole
 // `let ... in body` is itself an expression, so it nests anywhere a value is

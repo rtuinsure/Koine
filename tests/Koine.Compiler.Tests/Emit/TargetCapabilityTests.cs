@@ -26,6 +26,7 @@ public class TargetCapabilityTests
         ["T15"] = [EmitConstruct.StateMachine],
         ["T17"] = [EmitConstruct.Specification],
         ["T18"] = [EmitConstruct.DomainService],
+        ["T23"] = [EmitConstruct.ChildEntities],
         ["A02"] = [EmitConstruct.UseCase],
         ["A05"] = [EmitConstruct.Policy],
         ["A08"] = [EmitConstruct.Subscriber],
@@ -40,6 +41,10 @@ public class TargetCapabilityTests
         ["O07"] = [EmitConstruct.ReferenceOnly, EmitConstruct.SourceMaps],
     };
 
+    /// <summary>
+    /// The model constructs a target leaves out with a warning. Child entities are not among them: a target
+    /// without them refuses the model (KOI1702, tested in <see cref="ChildEntityTests"/>).
+    /// </summary>
     private static readonly EmitConstruct[] ModelConstructs =
     [
         EmitConstruct.VersionedAggregate, EmitConstruct.StateMachine, EmitConstruct.Specification,
@@ -218,7 +223,7 @@ public class TargetCapabilityTests
         var result = new KoineCompiler().Compile(
             [new SourceFile("c.koi", src)], emitter, DiagnosticFilterOptions.None, options);
 
-        var optionConstructs = Enum.GetValues<EmitConstruct>().Except(ModelConstructs);
+        var optionConstructs = Enum.GetValues<EmitConstruct>().Except([.. ModelConstructs, EmitConstruct.ChildEntities]);
         Koi1701(result).Select(d => Enum.Parse<EmitConstruct>(d.Properties!["construct"])).Order()
             .ShouldBe(emitter.UnsupportedConstructs.Intersect(optionConstructs).Order());
     }

@@ -81,7 +81,8 @@ public class EventApiNameCollisionTests
         string[] Names(string src)
         {
             var model = new KoineCompiler().Parse(src).Model!;
-            return EntityBehaviorValidator.GeneratedMemberNamesFor(model.Contexts.Single().AllEntities().Single())
+            return EntityBehaviorValidator.GeneratedMemberNamesFor(
+                    model.Contexts.Single().AllEntities().Single(), new ModelIndex(model), model.Contexts.Single().Name)
                 .Order(StringComparer.Ordinal).ToArray();
         }
 

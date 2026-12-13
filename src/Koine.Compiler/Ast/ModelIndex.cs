@@ -38,7 +38,7 @@ public enum TypeKind
 /// This lets fields like <c>product: ProductId</c> resolve even when no entity
 /// declares <c>ProductId</c>.</para>
 /// </summary>
-public sealed class ModelIndex
+public sealed partial class ModelIndex
 {
     public static readonly IReadOnlySet<string> Primitives =
         new HashSet<string> { "String", "Int", "Decimal", "Bool", "Instant" };
@@ -944,17 +944,6 @@ public sealed class ModelIndex
 
         return _firstEntityByIdentity.GetValueOrDefault(idName);
     }
-
-    /// <summary>TRIAL: the entity a <c>List&lt;Entity&gt;</c> holds, or null when the type is not a list of entities of this context.</summary>
-    public EntityDecl? ChildOf(string? context, TypeRef? type) =>
-        type is { Name: ListTypeName, Element: { Qualifier: null } element } && TryGetDecl(context, element.Name, out TypeDecl decl)
-            ? decl as EntityDecl
-            : null;
-
-    /// <summary>TRIAL: whether another entity of the context owns a list of this one.</summary>
-    public bool IsChildEntity(string? context, string entityName) =>
-        context is not null && _declsByContext.TryGetValue(context, out Dictionary<string, TypeDecl>? local)
-        && local.Values.OfType<EntityDecl>().Any(e => e.Members.Any(m => ChildOf(context, m.Type)?.Name == entityName));
 
     public bool TryGetDecl(string typeName, out TypeDecl decl) => _byName.TryGetValue(typeName, out decl!);
 

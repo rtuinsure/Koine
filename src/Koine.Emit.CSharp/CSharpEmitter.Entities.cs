@@ -91,8 +91,12 @@ public sealed partial class CSharpEmitter
         var mutated = MutatedFields(entity);
         // Members backed by a mutable list (issue #171), classified once and shared by the property
         // declarations, the all-args assignments, and the parameterless-ctor gate so the three stay in
-        // lockstep. A field reassigned by a command is excluded (the backing field has no replace path).
-        var backedListMembers = BackedListMembers(ctorMembers, index, mutated, translator.Context);
+        // lockstep. A field reassigned by a command is excluded (the backing field has no replace path),
+        // except with child entities, where WriteCollectionTransition replaces it.
+        // A child entity is changed through its owner only, so there too a list cannot be cast back to the
+        // one it is kept in.
+        var wrapsLists = IsWithChildren(entity, index, translator.Context);
+        var backedListMembers = BackedListMembers(ctorMembers, index, wrapsLists ? new HashSet<string>() : mutated, translator.Context);
 
         foreach (var m in ctorMembers)
         {
@@ -105,13 +109,14 @@ public sealed partial class CSharpEmitter
             {
                 var elem = typeMapper.Map(m.Type.Element ?? ObjectType);
                 var field = BackingFieldName(m.Name);
-                sb.Append(Indent).Append("private readonly List<").Append(elem)
+                sb.Append(Indent).Append(mutated.Contains(m.Name) ? "private List<" : "private readonly List<").Append(elem)
                   .Append(m.Type.IsOptional ? ">? " : "> ").Append(field)
                   .Append(m.Type.IsOptional ? ";\n" : " = new();\n");
                 WriteXmlDoc(sb, m.Doc, Indent);
                 WriteObsolete(sb, m.Deprecated, Indent);
                 sb.Append(Indent).Append("public ").Append(csType).Append(' ')
-                  .Append(CSharpNaming.ToPascalCase(m.Name)).Append(" => ").Append(field).Append(';');
+                  .Append(CSharpNaming.ToPascalCase(m.Name)).Append(" => ").Append(field)
+                  .Append(wrapsLists ? m.Type.IsOptional ? "?.AsReadOnly();" : ".AsReadOnly();" : ";");
                 AppendComment(sb, comment);
                 sb.Append('\n');
                 continue;
@@ -205,6 +210,8 @@ public sealed partial class CSharpEmitter
         {
             WriteCommand(sb, entity, cmd, translator, typeMapper, index);
         }
+
+        WriteChildSupport(sb, entity, ctorMembers, mutated, index, translator.Context);
 
         // Factories: intention-revealing creation through validated static methods.
         foreach (var factory in entity.Factories)

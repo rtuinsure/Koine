@@ -100,14 +100,14 @@ public static class MemberAnalysis
         entity.IdStrategy != IdentityStrategy.Guid && IdentityParameters(entity, factory).Count == 1;
 
     /// <summary>The single explicit identity parameter the factory supplies its identity through,
-    /// or null. Always null for a Guid entity (it mints its id; an identity-typed parameter there is
-    /// an ordinary reference) and when the factory provides zero or more than one (#324). The
+    /// or null when it provides zero or more than one (#324). A Guid entity mints its id, and an
+    /// identity-typed parameter there is an ordinary reference, unless it is named <c>id</c>: that is how
+    /// a child entity is given its id (the validator refuses it on any other Guid entity, KOI0807). The
     /// emitters bind the synthetic <c>id</c> to this parameter.</summary>
     public static Param? ExplicitIdParameter(EntityDecl entity, FactoryDecl factory)
     {
         if (entity.IdStrategy == IdentityStrategy.Guid)
         {
-            // TRIAL: only a parameter named `id` gives a Guid entity its id.
             return factory.Parameters.FirstOrDefault(p => p.Name == "id" && IsIdentityTypeRef(p.Type, entity.IdentityName));
         }
 

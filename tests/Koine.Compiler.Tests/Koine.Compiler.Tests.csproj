@@ -24,6 +24,9 @@
          materializes a generated aggregate that owns a value-object collection (OwnsMany) to prove
          the mapping round-trips at runtime, not merely that it compiles. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.0" />
+    <!-- Only to build the model of an aggregate with child entities as SQL Server sees it (ADR 0035):
+         nothing connects to a server. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="11.0.0" />
     <!-- Pin the patched SQLitePCLRaw bundle to clear high-severity advisory GHSA-2m69-gcr7-jv3q
          (NU1903): EF Core Sqlite 10.0.9 transitively pulls the vulnerable native bundle
          SQLitePCLRaw.lib.e_sqlite3 2.1.11, and the 2.1.x line has no patched release. The 3.x bundle

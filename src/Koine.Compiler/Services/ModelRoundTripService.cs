@@ -345,6 +345,8 @@ public static partial class ModelRoundTripService
         // arm the `_ => null` fallthrough silently dropped every `publish` from the projection.
         PublishClause publish => new ModelMember("publish", publish.EventName, null, DescribeEmitArgs(publish.Args)),
 
+        ChildStmt child => new ModelMember("child", child.Field, null, ExprDescriber.Describe(child)),
+
         _ => null,
     };
 
