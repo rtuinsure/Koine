@@ -252,10 +252,10 @@ internal sealed class CSharpExpressionTranslator
 
     /// <summary>
     /// Whether <paramref name="expr"/> is a non-optional Bool, seen with the locals in scope (command
-    /// parameters, a lambda's parameter) as well as the members.
+    /// parameters, a lambda's parameter) as well as the members, and with the specs named alone.
     /// </summary>
     private bool IsPlainBool(Expr expr) =>
-        _declared.Infer(expr, EffectiveScope()) is { Name: "Bool", IsOptional: false };
+        _declared.Infer(expr, EffectiveScope().WithSpecs(_specBodies.Keys, _index, Context, _locals.Contains)) is { Name: "Bool", IsOptional: false };
 
     /// <summary>
     /// True when <paramref name="read"/> is a read the checker recorded as checked by <c>isPresent</c>

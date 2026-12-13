@@ -576,7 +576,8 @@ public class RustConformanceTests
     /// <summary>
     /// Issue #1268 — a <c>when</c>-guarded conditional operand (<c>GuardExpr</c> wrapping a
     /// <c>ConditionalExpr</c>) is a distinct AST shape from a bare conditional; <c>WriteOwnedOperand</c>
-    /// must unwrap the guard rather than falling through to the un-cloning default path.
+    /// must handle the guard rather than falling through to the un-cloning default path. The guarded
+    /// value is absent when <c>otherCond</c> is false, so it takes a fallback before the addition.
     /// </summary>
     [Fact]
     public void Quantity_addition_with_guarded_conditional_operand_emits_compiling_rust()
@@ -594,7 +595,7 @@ public class RustConformanceTests
             "    c: Weight\n" +
             "    flag: Bool\n" +
             "    otherCond: Bool\n" +
-            "    combined: Weight = ((if flag then a else b) when otherCond) + c\n" +
+            "    combined: Weight = (((if flag then a else b) when otherCond) ?? c) + c\n" +
             "  }\n" +
             "}\n";
         var result = new KoineCompiler().Compile(src, new RustEmitter());
@@ -605,6 +606,87 @@ public class RustConformanceTests
         rust.ShouldContain("self.b.clone()");
 
         var r = TestSupport.CompileRust(result.Files);
+        TestSupport.RequireOrSkip(r.ToolchainAvailable, NoToolchainNotice);
+
+        r.Ok.ShouldBeTrue(string.Join("\n", r.Errors));
+    }
+
+    /// <summary>
+    /// A value guarded by <c>when</c> is absent when its condition is false. The type resolver types every
+    /// one optional, while Rust wrote the body alone, so a member declared <c>T?</c> returned a bare
+    /// <c>T</c> (E0308) and a <c>??</c> over one called <c>unwrap_or_else</c> on it (E0599). It is written
+    /// as an <c>Option</c> under its condition, whatever the body; this runs each with the condition true
+    /// and false.
+    /// </summary>
+    [Fact]
+    public void A_guarded_value_is_none_when_its_condition_is_false()
+    {
+        const string src = """
+            context Shop {
+              value Money {
+                amount: Int
+              }
+              value Line {
+                qty: Int
+                spare: Int?
+                price: Money
+                name: String
+                on: Bool
+                plain: Int? = qty when on
+                wide: Decimal? = qty when on
+                same: Int? = spare when on
+                money: Money? = price when on
+                word: String? = name when on
+                filled: Int = (qty when on) ?? 0
+                nested: Int? = if on then (qty when qty > 5) else spare
+                bound: Int? = let more = qty + 1 in (more when on)
+              }
+            }
+            """;
+        var result = new KoineCompiler().Compile(src, new RustEmitter());
+        result.Success.ShouldBeTrue(string.Join("\n", result.Diagnostics.Select(d => d.ToString())));
+
+        var rust = string.Join("\n", result.Files.Select(f => f.Contents));
+        rust.ShouldContain("if self.on { Some(self.qty) } else { None }");
+        rust.ShouldContain("if self.on { self.spare } else { None }");
+
+        const string integrationTest = """
+            use koine_domain::shop::{Line, Money};
+            use rust_decimal::Decimal;
+
+            fn line(qty: i64, on: bool) -> Line {
+                Line::new(qty, Some(3), Money::new(7).unwrap(), "pen".to_string(), on).unwrap()
+            }
+
+            #[test]
+            fn a_value_is_there_when_its_condition_holds() {
+                let line = line(6, true);
+                assert_eq!(line.plain(), Some(6));
+                assert_eq!(line.wide(), Some(Decimal::from(6)));
+                assert_eq!(line.same(), Some(3));
+                assert_eq!(line.money(), Some(Money::new(7).unwrap()));
+                assert_eq!(line.word(), Some("pen".to_string()));
+                assert_eq!(line.filled(), 6);
+                assert_eq!(line.nested(), Some(6));
+                assert_eq!(line.bound(), Some(7));
+            }
+
+            #[test]
+            fn a_value_is_none_when_its_condition_is_false() {
+                let off = line(6, false);
+                assert_eq!(off.plain(), None);
+                assert_eq!(off.wide(), None);
+                assert_eq!(off.same(), None);
+                assert_eq!(off.money(), None);
+                assert_eq!(off.word(), None);
+                assert_eq!(off.filled(), 0);
+                assert_eq!(off.nested(), Some(3));
+                assert_eq!(line(1, true).nested(), None);
+                assert_eq!(off.bound(), None);
+            }
+            """;
+
+        var r = TestSupport.RunRust(result.Files, integrationTest);
         TestSupport.RequireOrSkip(r.ToolchainAvailable, NoToolchainNotice);
 
         r.Ok.ShouldBeTrue(string.Join("\n", r.Errors));
@@ -1137,9 +1219,8 @@ public class RustConformanceTests
     /// Issue #1293, Task 2 — the <c>when</c>-guarded sibling of
     /// <see cref="Conditional_operand_with_mismatched_branch_shapes_is_coerced_once_as_a_whole"/>: a
     /// <c>GuardExpr</c> wrapping a mismatched-type conditional must also get the whole-expression wrap.
-    /// <c>when</c> is semantic-only (no runtime Rust representation), so the rendered shape is identical
-    /// to the bare-conditional case — this test guards that <c>WriteArithmeticOperand</c>'s
-    /// <c>GuardExpr</c> dispatch reaches the same wrap path, not that the guard adds new Rust syntax.
+    /// The guarded product is absent when <c>active</c> is false, so it is written as an <c>Option</c>,
+    /// with the conditional inside it rendered as in the bare-conditional case.
     /// </summary>
     [Fact]
     public void Guarded_conditional_operand_with_mismatched_branch_shapes_is_coerced_once_as_a_whole()
@@ -1153,7 +1234,7 @@ public class RustConformanceTests
             "    taxRate: Decimal\n" +
             "    isSpecial: Bool\n" +
             "    active: Bool\n" +
-            "    tax: Decimal = ((if isSpecial then baseAmount + surcharge else flatFee) when active) * taxRate\n" +
+            "    tax: Decimal? = ((if isSpecial then baseAmount + surcharge else flatFee) * taxRate) when active\n" +
             "  }\n" +
             "}\n";
         var result = new KoineCompiler().Compile(src, new RustEmitter());

@@ -93,6 +93,26 @@ public sealed class TypeScope
 
     /// <summary>Convenience: bind <paramref name="name"/> to a syntactic type resolved against <paramref name="index"/>.</summary>
     public TypeScope WithRef(string name, TypeRef type, ModelIndex index) => With(name, KoineType.From(type, index));
+
+    /// <summary>
+    /// This scope with the specs of its type as well, each a plain Bool: <c>Settled when paid</c> is a rule
+    /// whose body is a spec named alone. An emitter writes a spec's name as the spec's body, but a scope
+    /// over members does not hold the name, so a rule over one could not be typed. A name that a member,
+    /// a local or an enum member of <paramref name="context"/> answers for is left as it is.
+    /// </summary>
+    internal TypeScope WithSpecs(IEnumerable<string> specs, ModelIndex index, string? context, Func<string, bool> isLocal)
+    {
+        TypeScope scope = this;
+        foreach (var spec in specs)
+        {
+            if (!Contains(spec) && !isLocal(spec) && index.EnumsDeclaring(context, spec).Count == 0)
+            {
+                scope = scope.WithRef(spec, new TypeRef("Bool"), index);
+            }
+        }
+
+        return scope;
+    }
 }
 
 /// <summary>

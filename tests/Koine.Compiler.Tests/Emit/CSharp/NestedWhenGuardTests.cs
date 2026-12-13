@@ -52,6 +52,15 @@ public class NestedWhenGuardTests
             }
           }
 
+          value Refund {
+            total:   Int
+            paid:    Int
+            closed:  Bool
+            invariant paid >= 0 && (InFull when closed) "a closed refund is paid in full"
+            invariant paid >= 0 && (!InFull when !closed) "an open refund is not paid in full"
+          }
+
+          spec InFull on Refund = paid == total
           spec Settled on Payment = paid == total when status == Paid
         }
         """;
@@ -108,6 +117,21 @@ public class NestedWhenGuardTests
         PropertyInfo half = stock.GetProperty("Half")!;
         half.GetValue(Activator.CreateInstance(stock, [null])).ShouldBeNull();
         half.GetValue(Activator.CreateInstance(stock, [(int?)7])).ShouldBe(3);
+    }
+
+    [Theory]
+    [InlineData(10, 0, false, true)]   // open, so it need not be paid in full
+    [InlineData(10, 0, true, false)]
+    [InlineData(10, 10, true, true)]
+    [InlineData(10, 10, false, false)] // the negated spec, under its own condition
+    public void Guard_on_a_spec_named_alone_is_a_rule_and_applies_only_where_its_condition_holds(int total, int paid, bool closed, bool accepted)
+    {
+        // A spec's name is not a member, so its type was not known and the guard was written as a value:
+        // `(closed ? ((paid == total)) : null)`, which does not compile (CS0173).
+        Source("Refund.cs").ShouldContain("(!closed || ((paid == total)))");
+
+        Assembly asm = Compile();
+        Accepts(() => Activator.CreateInstance(asm.GetType("Shop.Refund")!, total, paid, closed)).ShouldBe(accepted);
     }
 
     [Theory]
