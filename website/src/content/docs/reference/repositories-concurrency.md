@@ -156,6 +156,19 @@ Finder validation rules (each a diagnostic, never a crash):
 - Duplicate finder names (`DuplicateFinder`) and duplicate parameter names within a finder (`DuplicateParameter`) are rejected.
 :::
 
+A finder can also pick a root by a field of one of its [child entities (§7.6)](/Koine/reference/aggregates/#76-child-entities).
+A parameter that names no field of the root names a child's: by the field's name and type, or by the type of
+the child's id. Two parameters of one child ask for a child that has both, and one further down is looked for
+inside the one above it:
+
+```koine
+find byEntry(entry: EntryId): Subscription              // has a term with that entry
+find byLive(status: TermStatus): List<Subscription>     // has a term in that state
+```
+
+The EF Core repository translates these to one query (`x.Terms.Any(child1 => child1.Entries.Any(…))`). A
+parameter that could name a field of two children is refused (`AmbiguousChildFinder`, KOI1812).
+
 ### 14.3.3 Versioned aggregates
 
 Place the soft keyword `versioned` after `root <Entity>` and before the `{`:
@@ -175,6 +188,10 @@ This does two things:
 On a versioned root, `UpdateAsync` and `RemoveAsync` carry concurrency semantics: they enforce the
 aggregate's expected `Version` and throw on a stale write. `AddAsync` does not — a fresh aggregate
 has no prior version to conflict with.
+
+With [child entities](/Koine/reference/aggregates/#76-child-entities), the generated `DbContext` moves the root's
+`Version` on with every save that changes any row of the aggregate, so two saves that each change a different child
+of one root cannot both succeed.
 
 :::caution
 The synthetic `Version` member is reserved. A root member literally named `version` in a versioned

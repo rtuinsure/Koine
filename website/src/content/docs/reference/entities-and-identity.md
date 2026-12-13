@@ -341,6 +341,10 @@ biggest consequences of being an aggregate **root** are:
 - A [factory (§12)](/Koine/reference/factories/) seam: declaring a `create` block makes the all-args
   constructor `private`, forcing construction through the factory.
 
+An entity that the root, or another entity of the aggregate, holds in a `List` is a
+[child entity (§7.6)](/Koine/reference/aggregates/#76-child-entities): it has states and commands of its own, and is
+changed only through the entity that holds it.
+
 ```koine
 aggregate ProductCatalog root Product {
   entity Product identified by ProductCode as natural(String) {

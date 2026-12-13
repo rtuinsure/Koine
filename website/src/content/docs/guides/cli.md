@@ -621,6 +621,8 @@ koine build ordering.koi --target rust --strict-target
 # ordering.koi:39:3: error KOI1701: The 'rust' target cannot emit the optimistic concurrency of versioned aggregate 'Sales' yet; it is left out of the generated code (see the target feature matrix).
 ```
 
+A command that changes a [child entity](/Koine/reference/aggregates/#76-child-entities) is an error (`KOI1702`) for every code target but C#, with or without `--strict-target`: without that statement the command would do something else.
+
 ## Exit codes, summarised
 
 | Code | When |

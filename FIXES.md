@@ -12,6 +12,13 @@ the fixes reach a release.
 | `fix/nested-when-guard` | The condition of a `when` below the top of a rule (in a spec, a lambda or an `\|\|`) is kept in the generated C#. |
 | `fix/constant-division-by-zero` | A constant divided by a constant zero is refused anywhere, not only in an initializer. |
 
+The branch `feat/child-entities` is built on it, and is not in any package yet:
+
+| Commit or part | What it adds |
+|---|---|
+| `fix: keep the condition of every when, or refuse the model` | The rest of `fix/nested-when-guard`: the generated C# keeps the condition wherever a `when` is written, and one that has nothing to say when its condition is false is refused (KOI0223). |
+| Child entities ([ADR 0035](adr/0035-child-entities-change-only-through-their-owner.md)) | `list.add(Child.create(...))` and `list.withId(id).command(...)`: a root owns entities with commands and states of their own, to any depth. C# and EF Core only. |
+
 ## Installing it
 
 The packages all take their version from `Directory.Build.props`, so one `-p:Version` sets them

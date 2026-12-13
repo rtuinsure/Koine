@@ -17,7 +17,7 @@ Only the **code** targets are compared. The spec/doc emitters (`glossary`, `docs
 |---|---|
 | ✅ | Supported: emits idiomatic code that compiles, proven by a snapshot and (for most rows) a real-toolchain test. |
 | 🟡 | Partial: emitted, but something the C# reference does is missing; the linked issue says what. Also used for work **in progress** in an open PR or follow-up issue. |
-| ❌ | Not supported: the construct is left out of the output, and `koine build` reports a `KOI1701` warning for it (an error with `--strict-target`). |
+| ❌ | Not supported: the construct is left out of the output, and `koine build` reports a `KOI1701` warning for it (an error with `--strict-target`). Child entities are refused instead: a `KOI1702` error, and no output. |
 | n/a | The concept does not apply to that language. |
 
 :::caution[Unsupported constructs are reported, not emitted]
@@ -28,15 +28,15 @@ A construct whose cell is ❌ is left out of that target's output. Since [#2221]
 
 | Target | ✅ | 🟡 partial | 🟡 in progress | ❌ | n/a | ✅ share |
 |---|---:|---:|---:|---:|---:|---:|
-| **C#** | 43 | 0 | 2 | 0 | 0 | 96% |
-| **TypeScript** | 45 | 0 | 0 | 0 | 0 | 100% |
-| **Python** | 45 | 0 | 0 | 0 | 0 | 100% |
-| **PHP** | 41 | 0 | 0 | 4 | 0 | 91% |
-| **Rust** | 40 | 0 | 0 | 5 | 0 | 89% |
-| **Java** | 45 | 0 | 0 | 0 | 0 | 100% |
-| **Kotlin** | 43 | 0 | 0 | 2 | 0 | 96% |
+| **C#** | 44 | 0 | 2 | 0 | 0 | 96% |
+| **TypeScript** | 45 | 0 | 0 | 1 | 0 | 98% |
+| **Python** | 45 | 0 | 0 | 1 | 0 | 98% |
+| **PHP** | 41 | 0 | 0 | 5 | 0 | 89% |
+| **Rust** | 40 | 0 | 0 | 6 | 0 | 87% |
+| **Java** | 45 | 0 | 0 | 1 | 0 | 98% |
+| **Kotlin** | 43 | 0 | 0 | 3 | 0 | 93% |
 
-Counts are over the 45 rows below. In short: **C#** is complete (two layers carry open follow-ups). **TypeScript** covers every row. **Python** is complete: batch 3 added the application, API and realtime layers. **Java** covers every row: batch 5 added the framework-free API and realtime layers. **PHP** covers the tactical core, CQRS, the application layer, the layer-first layout, reference-only emit and source maps, and the infrastructure pipeline behaviors, but not the concrete repositories, the outbox, or the API and realtime layers. **Rust** covers the tactical core, including versioned aggregates, state-machine guards, specifications and domain services, plus the shared-kernel module, the layer-first layout, reference-only emit and the application layer; it misses the infrastructure, API and realtime layers. **Kotlin** covers the tactical core and, since [#2065](https://github.com/Atypical-Consulting/Koine/pull/2065), the strategic/CQRS layer, since [#2207](https://github.com/Atypical-Consulting/Koine/issues/2207) the application layer and, since [#2211](https://github.com/Atypical-Consulting/Koine/issues/2211)–[#2213](https://github.com/Atypical-Consulting/Koine/issues/2213), the dependency-free infrastructure layer; its remaining gaps are the API and realtime layers.
+Counts are over the 46 rows below. Child entities (T23) are in C# only; the rest of this paragraph is about the other rows. In short: **C#** is complete (two layers carry open follow-ups). **TypeScript** covers every row. **Python** is complete: batch 3 added the application, API and realtime layers. **Java** covers every row: batch 5 added the framework-free API and realtime layers. **PHP** covers the tactical core, CQRS, the application layer, the layer-first layout, reference-only emit and source maps, and the infrastructure pipeline behaviors, but not the concrete repositories, the outbox, or the API and realtime layers. **Rust** covers the tactical core, including versioned aggregates, state-machine guards, specifications and domain services, plus the shared-kernel module, the layer-first layout, reference-only emit and the application layer; it misses the infrastructure, API and realtime layers. **Kotlin** covers the tactical core and, since [#2065](https://github.com/Atypical-Consulting/Koine/pull/2065), the strategic/CQRS layer, since [#2207](https://github.com/Atypical-Consulting/Koine/issues/2207) the application layer and, since [#2211](https://github.com/Atypical-Consulting/Koine/issues/2211)–[#2213](https://github.com/Atypical-Consulting/Koine/issues/2213), the dependency-free infrastructure layer; its remaining gaps are the API and realtime layers.
 
 ## Tactical
 
@@ -64,6 +64,7 @@ Counts are over the 45 rows below. In short: **C#** is complete (two layers carr
 | [T20](#ev-t20) | Collection ops + lambdas | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [T21](#ev-t21) | Optional narrowing (`??`, `isPresent`, guards) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [T22](#ev-t22) | Doc comments & `@deprecated` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [T23](#ev-t23) | Child entities (`list.add(...)`, `list.withId(...)`) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
 ## Application / CQRS
 
@@ -375,6 +376,13 @@ C# file names are relative to `src/Koine.Emit.CSharp/`; test names are relative 
 - **Rust** 🟡 [#2157](https://github.com/Atypical-Consulting/Koine/issues/2157): `///` docs, but `Deprecated` is never read.
 - **Java** ✅: WriteJavadoc emits a Javadoc `@deprecated` tag plus `@Deprecated` on a deprecated type and member (record components included); `Deprecated_type_and_member_carry_the_Deprecated_annotation_at_runtime`.
 - **Kotlin** ✅: `@Deprecated("reason")` on deprecated types and members next to the KDoc; KotlinParityBatch1Tests.
+
+<a id="ev-t23"></a>
+
+**T23 · Child entities ([§7.6](/Koine/reference/aggregates/#76-child-entities))**
+
+- **C#**: `CSharpEmitter.Children.cs`, `CSharpEmitter.Infrastructure.Children.cs`; proven by `ChildEntityCommandTests` (compiled and run) and `ChildEntityEfTests` (EF Core on SQLite).
+- **TypeScript**, **Python**, **PHP**, **Rust**, **Java**, **Kotlin** ❌: each refuses a model with a `list.add(...)` or `list.withId(...)` (`KOI1702`); `ChildEntityTests.Every_other_code_target_refuses_the_model`.
 
 <a id="ev-a01"></a>
 

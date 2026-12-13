@@ -34,6 +34,7 @@ The core DDD vocabulary: types, fields, invariants, and the expression language.
 | Value object | `value Price { amount: Decimal }` | `sealed record` with get-only props, validating ctor, value equality | `Money`, `Topping`, `Address`, `Coupon`, `Discount` |
 | Entity + id | `entity Product identified by ProductCode { … }` | `sealed class` with identity-only equality + a generated id value object | `Pizza`, `Order`, `KitchenTicket`, `Delivery`, `Charge` |
 | Aggregate root | `aggregate Order root Order { entity Order … }` | nested types in the context namespace; root implements `IAggregateRoot`; an `I<Root>Repository` is emitted | `Order`, `Catalog` (root `Pizza`), `Dispatch` (root `Delivery`), `Billing` (root `Charge`), `Books` (root `LedgerEntry`), `Kitchen.Line.KitchenTicket` |
+| Child entity | `lines: List<Line>` with `lines.add(Line.open(id: …))` and `lines.withId(id).close()` in the root's commands | `internal` commands that take the owner's key, a read-only list, and the state put back when a command is refused (C# only, see [child entities](/Koine/reference/aggregates/#76-child-entities)) | — |
 | Typed field | `name: Type` | a typed property + ctor parameter | every type |
 | Defaulted field | `status: OrderStatus = Draft` | a ctor parameter with a default value | `Order.status`, `KitchenTicket.stage` |
 | Derived field | `lineTotal: Money = price * quantity` | a get-only **computed** property (not in the ctor) | `OrderLine.lineTotal`, `Order.total` |
@@ -90,7 +91,7 @@ The aggregate's only public construction path. See [factories](/Koine/reference/
 :::note
 In a factory body only `id` and the factory's own parameters are in scope — entity members are not, because
 the aggregate doesn't exist yet. A factory parameter named `id` is rejected (it collides with the generated
-identity local).
+identity local), except in a child entity, where it is required.
 :::
 
 ## Richer value objects

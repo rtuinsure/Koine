@@ -34,10 +34,20 @@ param
 
 commandStmt
     : requiresClause
+    | childAdd
+    | childCall
     | transition
     | emitClause
     | publishClause
     | resultClause
+    ;
+
+childAdd
+    : softName '.' 'add' '(' typeName '.' softName '(' emitArgList? ')' ')' StringLiteral?
+    ;
+
+childCall
+    : softName '.' 'withId' '(' expression ')' '.' softName '(' emitArgList? ')' StringLiteral?
     ;
 
 requiresClause
@@ -86,6 +96,8 @@ a return `type_ref` after `:`, and lists `commandStmt`s in braces. The leading `
 HTTP surface (`@route`, a verb, `@auth` — see [§11.3.4](#1134-api-annotations)). Each `commandStmt` is one of:
 
 - **`requiresClause`** — a precondition guard (`requires <expr> "message"`).
+- **`childAdd`**, **`childCall`** — add a child entity to a list, or find one by its id and run its command; see
+  [child entities (§7.6)](/Koine/reference/aggregates/#76-child-entities).
 - **`transition`** — a field assignment (`field -> value`).
 - **`emitClause`** — appends a domain-event instance (`emit EventName(field: expr, …)`).
 - **`publishClause`** — appends an *integration*-event instance (`publish EventName(field: expr, …)`), the
@@ -118,7 +130,8 @@ The body of a command runs in a fixed order:
 1. **`requires` preconditions** — each becomes a guard that throws `DomainInvariantViolationException` with
    your message *before* any mutation.
 2. **`field -> value` transitions** — straight assignments. Assigning a field that an enum `states` block
-   governs also injects the legal-transition guard.
+   governs also injects the legal-transition guard. Changes to
+   [child entities](/Koine/reference/aggregates/#76-child-entities) run among them, in the order written.
 3. **`emit Evt(...)`** — records a domain event (see [§11.5](#115-domain-events)); **`publish Evt(...)`** records
    an integration event on the root's separate `IntegrationEvents` collection instead.
 4. **Post-transition invariant re-check** — every aggregate invariant is evaluated again, so a command can

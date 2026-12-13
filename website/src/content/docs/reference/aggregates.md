@@ -257,7 +257,126 @@ The synthetic `Version` member collides with any root member literally named `ve
 `version: Int` field on a `versioned` root is rejected (`ReservedVersionMember`).
 :::
 
-## 7.6 Example
+## 7.6 Child entities
+
+An entity that another entity of the aggregate holds in a `List` is a **child entity**. It has its own id,
+states, rules and commands, but it is loaded, saved and versioned with the root only, and its commands run
+only through the entity that holds it. A child may hold children in its turn, to any depth.
+
+```koine
+aggregate Subscriptions root Subscription versioned {
+  repository {
+    operations: add, getById, update
+    find byEntry(entry: EntryId): Subscription
+  }
+  event TermStarted { subscription: SubscriptionId  term: TermId }
+
+  entity Term identified by TermId {
+    startsOn: Instant
+    status:   TermStatus = Proposed
+    entries:  List<Entry>
+
+    command start(entry: EntryId) {
+      requires status == Proposed "only a proposed term starts"
+      entries.withId(entry).apply() "the term has no such entry"
+      status -> Live
+    }
+    create propose(id: TermId, startsOn: Instant) { }
+  }
+
+  entity Subscription identified by SubscriptionId {
+    terms: List<Term>
+
+    command propose(term: TermId, startsOn: Instant) {
+      terms.add(Term.propose(id: term, startsOn: startsOn)) "that term is there already"
+    }
+    command start(term: TermId, entry: EntryId) {
+      terms.withId(term).start(entry: entry) "the subscription has no such term"
+      emit TermStarted(subscription: id, term: term)
+    }
+    create open { }
+  }
+}
+```
+
+The statements are part of a command's body:
+
+```ebnf
+child_add  : softName '.' 'add' '(' typeName '.' softName '(' emit_arg_list? ')' ')' StringLiteral? ;
+child_call : softName '.' 'withId' '(' expression ')' '.' softName '(' emit_arg_list? ')' StringLiteral? ;
+```
+
+- **`list.add(Child.create(...)) "message"`** makes a child with one of its own `create`s and adds it. The
+  message is the rule that is broken when the list already holds a child with that id.
+- **`list.withId(id).command(...) "message"`** finds a child by its id and runs one of its commands. The
+  message is the rule that is broken when there is none.
+- **`list.withId(id)`** in an expression reads a child: `endsOn -> terms.withId(term).endsOn`. With no such
+  child it throws a `DomainInvariantViolationException`.
+
+`add` and `withId` are ordinary names, not keywords. The arguments are named, like an event's, and one whose
+parameter is optional may be left out.
+
+### 7.6.1 Rules
+
+| Rule | Code |
+|---|---|
+| A list of child entities takes `add` and `withId`, and nothing else. | KOI1801 |
+| The field is a `List` of an entity of the same aggregate. | KOI1802 |
+| The child has the `create` or the command that is named. | KOI1803 |
+| Each parameter is given once, by name, with a value of its type; only an optional one may be left out. | KOI1804 |
+| No policy runs a child's command, and no `@route` is put on one. | KOI1805 |
+| A child is in one list, of one entity. Anything else refers to it by its id. A root is never a child. | KOI1806 |
+| The list is not optional. It starts empty. | KOI1807 |
+| The list is never assigned: not by a default, a `create` or a `->`. | KOI1808 |
+| A child's `create` takes its id, as a parameter named `id`. (An entity that is not a child is still given one.) | KOI1809 |
+| A command that changes children states its `requires`, then its changes, then `emit`, `publish` and `result`. | KOI1810 |
+| `withId` is given one id, of the child's own type, that is never absent. | KOI1811 |
+| A finder's parameter names one child's field at most ([§14.3.2](/Koine/reference/repositories-concurrency/#1432-finder-validation-rules)). | KOI1812 |
+
+A child cannot `emit` (KOI0604) or `publish` (KOI1422). The root's command does, after the change.
+
+### 7.6.2 What a command guarantees
+
+The statements of a command run in the order they are written, so a transition reads a child as the
+statements above it left it. Each entity checks its own invariants after its own changes: the child first,
+then whoever holds it, up to the root.
+
+When anything refuses the command, at any depth, the whole aggregate is left as it was before it: the root's
+fields, its children and theirs, and the events it recorded.
+
+### 7.6.3 Translation to C\#
+
+Only C# emits child entities. Every other code target refuses the model (KOI1702).
+
+```csharp
+public sealed class Term
+{
+    private readonly List<Entry> _entries = new();
+    public IReadOnlyList<Entry> Entries => _entries.AsReadOnly();
+
+    internal void Start(Subscription.ChildKey owner__, EntryId entry) { /* ... */ }
+}
+```
+
+A child's commands are `internal`, and their first parameter is a key that only the entity holding the child
+can make. Other assemblies do not see them. Code in the same assembly cannot get a key, and `null` is
+refused, so a command runs through the root or not at all.
+
+With the infrastructure layer, the children are owned types, keyed by their ids, in tables of their own.
+They load and save with the root and are removed with it, and a save writes the rows that changed. A change
+to any of them moves the `Version` of a `versioned` root. A database keeps no order for them: what depends
+on one must be a field of the child.
+
+The root and its children may hold whatever other entities do. Two things differ from an aggregate without
+children:
+
+- **Each keeps its own copy of a value object it is given** (the generated `ValueCopies`). EF Core stores a value
+  as part of the one entity that holds it, so a value taken from one child and given to another would
+  otherwise be taken away from the first.
+- **A list, set or map of primitives, enums or ids is one JSON column.** A set or map of value objects has no
+  mapping, and EF Core refuses to build the model.
+
+## 7.7 Example
 
 The complete model below declares a versioned `Order` aggregate with a tuned repository, two events,
 a nested `OrderLine` value object, and a root entity with a state machine, commands, and a factory.

@@ -44,6 +44,7 @@ the codebase survives long after the conversation or PR that produced it.
 | [0032](0032-template-pack-emit-targets.md) | Template-pack emit targets render through a minimal in-house template engine | Proposed |
 | [0033](0033-emitters-declare-the-constructs-they-cannot-emit.md) | Emitters declare the constructs they cannot emit, and the compiler warns on each use | Proposed |
 | [0034](0034-extension-registry-backend.md) | Published extensions live in a bespoke Git-hosted index served from raw.githubusercontent.com | Proposed |
+| [0035](0035-child-entities-change-only-through-their-owner.md) | Child entities change only through their owner, and a refused command is undone whole | Proposed |
 
 ## When to write one
 

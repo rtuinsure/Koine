@@ -167,7 +167,8 @@ exists, you can be sure every `Order` in the system was born through a path that
   so any parameter named `id` — even of the identity type — collides with that local and is rejected; and a
   parameter named `id` whose type is *not* the identity type is rejected everywhere. (Binding is by
   parameter *type*, not the literal name, so the explicit-id parameter may be named anything: `id`,
-  `bookId`, `no`, …)
+  `bookId`, `no`, …) A [child entity](/Koine/reference/aggregates/#76-child-entities) is the other way round: each
+  `create` of one must take `id`, a Guid identity included, since the root has to know it.
 - **The identity must be generatable — or passed in explicitly.** A factory auto-generates the new
   aggregate's identity, but only the default Guid-backed id has a meaningful generator (`IdType.New()` /
   `IdType::generate()`). A `create` factory on an entity whose identity is `as natural(String)`,
