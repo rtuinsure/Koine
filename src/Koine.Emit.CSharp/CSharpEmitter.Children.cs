@@ -106,15 +106,24 @@ public sealed partial class CSharpEmitter
         sb.Append(line).Append('\n');
     }
 
-    /// <summary>True for an entity that holds child entities, or is one: it is changed through the root only, so none of its collections is shared with anything else.</summary>
-    private static bool IsWithChildren(EntityDecl entity, ModelIndex index, string? context) =>
-        index.ChildEntityNamed(context, entity.Name) is not null || index.ChildrenOf(context, entity).Count > 0;
+    /// <summary>
+    /// True for an entity that keeps copies of the values and collections it is given: every child entity,
+    /// and every aggregate root of a context that has one, as a root without children may be given a value
+    /// that a child holds, and both are saved by one <c>DbContext</c>.
+    /// </summary>
+    private static bool KeepsCopies(EntityDecl entity, ModelIndex index, string? context) =>
+        index.ChildEntityNamed(context, entity.Name) is not null
+        || (index.ChildEntitiesOf(context).Count > 0 && RootsOf(context, index).Any(r => r.Name == entity.Name));
+
+    private static IEnumerable<EntityDecl> RootsOf(string? context, ModelIndex index) =>
+        index.Model.Contexts.Where(c => c.Name == context).SelectMany(c => c.Types).OfType<AggregateDecl>()
+            .Select(a => a.RootEntity()).OfType<EntityDecl>();
 
     private const string ValueCopies = "ValueCopies";
 
     /// <summary>
-    /// What an entity of an aggregate with child entities keeps of a value object, or a list of them, that it
-    /// is given: a copy. EF Core stores a value as part of the one entity that holds it, so when two hold the
+    /// What an entity for which <see cref="KeepsCopies"/> is true keeps of a value object, or a list of them,
+    /// that it is given: a copy. EF Core stores a value as part of the one entity that holds it, so when two hold the
     /// same object it refuses the save, or takes the value away from the first without a word. Whatever is
     /// equal to what the entity holds already is left as it is, so its row is not written again.
     /// </summary>
@@ -132,16 +141,16 @@ public sealed partial class CSharpEmitter
         type.Name == ModelIndex.RangeTypeName || index.ChildOf(context, type) is not null;
 
     /// <summary>
-    /// The context's <c>ValueCopies</c>: a copy of each value object that an entity of an aggregate with
-    /// child entities holds, and of those inside it. Null when there are none.
+    /// The context's <c>ValueCopies</c>: a copy of each value object that an entity which keeps copies holds,
+    /// and of those inside it. Null when there are none.
     /// </summary>
     private EmittedFile? EmitValueCopies(EmitContext emit, ContextNode context, ModelIndex index, CSharpTypeMapper typeMapper)
     {
         var copies = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        foreach (ChildEntity child in index.ChildEntitiesOf(context.Name).Values)
+        foreach (EntityDecl entity in index.ChildEntitiesOf(context.Name).Values.Select(c => c.Entity)
+            .Concat(RootsOf(context.Name, index)).Where(e => KeepsCopies(e, index, context.Name)))
         {
-            Collect(child.Entity.Members);
-            Collect(child.Root.Members);
+            Collect(entity.Members);
         }
 
         if (RefOnly || copies.Count == 0)
@@ -151,7 +160,7 @@ public sealed partial class CSharpEmitter
 
         var sb = new StringBuilder("""
             /// <summary>
-            /// Copies of value objects. An entity with child entities, and each of them, keeps its own: a value is
+            /// Copies of value objects. Every aggregate root here, and every child entity, keeps its own: a value is
             /// stored as part of the entity that holds it, so no two may hold the same object.
             /// </summary>
             internal static class ValueCopies
@@ -222,7 +231,7 @@ public sealed partial class CSharpEmitter
     }
 
     /// <summary>
-    /// A transition that replaces a collection of an entity for which <see cref="IsWithChildren"/> is true:
+    /// A transition that replaces a collection of an entity for which <see cref="KeepsCopies"/> is true:
     /// with a copy, as the constructor takes one, so the caller's own list cannot change it afterwards. EF
     /// Core takes the rows of a replaced list of values out of the list itself, so that copy has to be a list
     /// that can change: the backing field's.

@@ -1070,7 +1070,7 @@ public sealed partial class CSharpEmitter : IEmitter
         WriteEnumDefaultCoalesce(sb, ctorMembers, translator, index);
 
         sb.Append(Indent).Append(Indent).Append("Id = id;\n");
-        var copiesValues = IsWithChildren(entity, index, translator.Context);
+        var copiesValues = KeepsCopies(entity, index, translator.Context);
         foreach (Member m in ctorMembers)
         {
             if (copiesValues && IsCopied(m.Type, index, translator.Context))
@@ -1841,13 +1841,13 @@ public sealed partial class CSharpEmitter : IEmitter
 
             var value = translator.TranslateTopLevel(tr.Value, CSharpExpressionTranslator.NameMode.Property, expectedEnum);
             if (ft is not null && (CSharpTypeMapper.IsList(ft) || CSharpTypeMapper.IsSet(ft) || CSharpTypeMapper.IsMap(ft))
-                && IsWithChildren(entity, index, translator.Context))
+                && KeepsCopies(entity, index, translator.Context))
             {
                 WriteCollectionTransition(sb, entity.Members.First(m => m.Name == tr.Field), value, typeMapper, index, translator.Context);
                 continue;
             }
 
-            if (ft is not null && IsCopied(ft, index, translator.Context) && IsWithChildren(entity, index, translator.Context))
+            if (ft is not null && IsCopied(ft, index, translator.Context) && KeepsCopies(entity, index, translator.Context))
             {
                 value = KeptValue(ft, CSharpNaming.ToPascalCase(tr.Field), value, index, translator.Context);
             }

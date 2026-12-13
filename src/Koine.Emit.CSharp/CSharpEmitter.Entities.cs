@@ -92,10 +92,9 @@ public sealed partial class CSharpEmitter
         // Members backed by a mutable list (issue #171), classified once and shared by the property
         // declarations, the all-args assignments, and the parameterless-ctor gate so the three stay in
         // lockstep. A field reassigned by a command is excluded (the backing field has no replace path),
-        // except with child entities, where WriteCollectionTransition replaces it.
-        // A child entity is changed through its owner only, so there too a list cannot be cast back to the
-        // one it is kept in.
-        var wrapsLists = IsWithChildren(entity, index, translator.Context);
+        // except where WriteCollectionTransition replaces it. There too a list cannot be cast back to the one
+        // it is kept in, as a child entity is changed through its owner only.
+        var wrapsLists = KeepsCopies(entity, index, translator.Context);
         var backedListMembers = BackedListMembers(ctorMembers, index, wrapsLists ? new HashSet<string>() : mutated, translator.Context);
 
         foreach (var m in ctorMembers)
