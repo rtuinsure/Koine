@@ -274,10 +274,10 @@ public sealed partial class CSharpEmitter
             sb.Append(Indent).Append(Indent).Append("builder.Property(x => x.Version).IsConcurrencyToken();\n");
         }
 
-        var withChildren = index.ChildrenOf(context, root).Count > 0;
+        var row = new OwnerRow(rootName, ["Id"], idType, WithChildren: index.ChildrenOf(context, root).Count > 0);
         foreach (Member m in persisted)
         {
-            WriteMemberMapping(sb, context, "builder", m, index, indentLevel: 2, withChildren);
+            WriteMemberMapping(sb, context, "builder", m, index, indentLevel: 2, row);
         }
 
         sb.Append(Indent).Append("}\n");
@@ -293,7 +293,7 @@ public sealed partial class CSharpEmitter
     /// entity/owned builder in scope). The lambda selector is always <c>x</c>: each <c>Owns*</c>
     /// callback opens a fresh scope, so the inner <c>x</c> never shadows an enclosing one.
     /// </summary>
-    private void WriteMemberMapping(StringBuilder sb, string context, string builderVar, Member m, ModelIndex index, int indentLevel, bool withChildren)
+    private void WriteMemberMapping(StringBuilder sb, string context, string builderVar, Member m, ModelIndex index, int indentLevel, OwnerRow row)
     {
         var prop = CSharpNaming.ToPascalCase(m.Name);
         TypeRef type = m.Type;
@@ -307,10 +307,10 @@ public sealed partial class CSharpEmitter
         switch (ClassifyMember(type, index, context))
         {
             case OwnedKind.ValueObjectCollection:
-                WriteOwned(sb, context, builderVar, "OwnsMany", prop, type.Element!.Name, index, indentLevel, depth: 1, withChildren);
+                WriteOwned(sb, context, builderVar, "OwnsMany", prop, type.Element!.Name, index, indentLevel, depth: 1, row);
                 break;
             case OwnedKind.ScalarValueObject:
-                WriteOwned(sb, context, builderVar, "OwnsOne", prop, type.Name, index, indentLevel, depth: 1, withChildren);
+                WriteOwned(sb, context, builderVar, "OwnsOne", prop, type.Name, index, indentLevel, depth: 1, row);
                 break;
             case OwnedKind.SmartEnum:
                 AppendIndent(sb, indentLevel).Append(builderVar).Append(".Property(x => x.").Append(prop)
@@ -322,7 +322,7 @@ public sealed partial class CSharpEmitter
                 AppendIndent(sb, indentLevel).Append(builderVar).Append(".Property(x => x.").Append(prop)
                   .Append(").HasConversion(v => v.Value, v => new ").Append(type.Name).Append("(v));\n");
                 break;
-            case OwnedKind.OtherCollection when withChildren:
+            case OwnedKind.OtherCollection when row.WithChildren:
                 WriteCollectionColumn(sb, context, builderVar, m, index, indentLevel);
                 break;
             case OwnedKind.OtherCollection:
@@ -349,7 +349,7 @@ public sealed partial class CSharpEmitter
     /// smart enums → conversions). An owned value object with only primitive members emits explicit
     /// <c>Property</c> lines for visibility; the mapping compiles even when the value object is empty.
     /// </summary>
-    private void WriteOwned(StringBuilder sb, string context, string builderVar, string ownsMethod, string prop, string voTypeName, ModelIndex index, int indentLevel, int depth, bool withChildren)
+    private void WriteOwned(StringBuilder sb, string context, string builderVar, string ownsMethod, string prop, string voTypeName, ModelIndex index, int indentLevel, int depth, OwnerRow owner)
     {
         var owned = OwnedBuilderName(prop, depth);
         var ownsMany = ownsMethod == "OwnsMany";
@@ -360,30 +360,39 @@ public sealed partial class CSharpEmitter
           .Append("(x => x.").Append(prop).Append(", ").Append(owned).Append(" =>\n");
         AppendIndent(sb, indentLevel).Append("{\n");
 
+        IReadOnlyList<string> foreignKey = WriteForeignKey(sb, owned, indentLevel + 1, owner, members ?? []);
+        IReadOnlyList<string> key = foreignKey;
+
         // A value-object collection (OwnsMany) gets an explicit single-column surrogate key so its rows
         // persist on every provider (issue #171): EF's default composite synthesized key relies on a
         // store-generated shadow ordinal, which SQLite — a common dev/test provider — cannot supply.
         // A child entity has an id of its own, which is its key. It is never the database's to give: EF Core
-        // takes a new item whose "generated" key is set for one the table has, and updates no row.
+        // takes a new item whose "generated" key is set for one the table has, and updates no row. Only a Guid
+        // is an id that no other child has: one that somebody chose (line 1) is told apart by its owner too.
         if (child is not null)
         {
-            AppendIndent(sb, indentLevel + 1).Append(owned).Append(".HasKey(x => x.Id);\n");
+            var isUnique = child.IdStrategy == IdentityStrategy.Guid;
+            key = isUnique ? ["Id"] : [.. foreignKey, "Id"];
             AppendIndent(sb, indentLevel + 1).Append(owned).Append(".Property(x => x.Id).HasConversion(v => v.Value, v => new ")
               .Append(child.IdentityName).Append("(v)).ValueGeneratedNever();\n");
+            AppendIndent(sb, indentLevel + 1).Append(owned).Append(isUnique ? ".HasKey(x => x.Id);\n" : $".HasKey({Quoted(key)});\n");
         }
         else if (ownsMany)
         {
-            var key = OwnedSurrogateKeyName(vo);
-            AppendIndent(sb, indentLevel + 1).Append(owned).Append(".Property<int>(\"").Append(key).Append("\").ValueGeneratedOnAdd();\n");
-            AppendIndent(sb, indentLevel + 1).Append(owned).Append(".HasKey(\"").Append(key).Append("\");\n");
+            var surrogate = OwnedSurrogateKeyName(vo);
+            key = [surrogate];
+            AppendIndent(sb, indentLevel + 1).Append(owned).Append(".Property<int>(\"").Append(surrogate).Append("\").ValueGeneratedOnAdd();\n");
+            AppendIndent(sb, indentLevel + 1).Append(owned).Append(".HasKey(\"").Append(surrogate).Append("\");\n");
         }
 
         if (members is not null)
         {
+            var keyType = child?.IdentityName ?? (ownsMany ? "Int" : owner.KeyType);
+            var row = new OwnerRow(voTypeName, key, keyType, owner.WithChildren);
             var voMemberNames = new HashSet<string>(members.Select(mm => mm.Name), StringComparer.Ordinal);
             foreach (Member vm in members.Where(mm => !MemberAnalysis.IsDerived(mm, voMemberNames)))
             {
-                WriteOwnedMemberMapping(sb, context, owned, vm, index, indentLevel + 1, depth, withChildren);
+                WriteOwnedMemberMapping(sb, context, owned, vm, index, indentLevel + 1, depth, row);
             }
         }
 
@@ -403,7 +412,7 @@ public sealed partial class CSharpEmitter
     /// the same rules as the root; a plain primitive emits an explicit <c>Property</c> call so the
     /// owned shape is visible in the generated configuration.
     /// </summary>
-    private void WriteOwnedMemberMapping(StringBuilder sb, string context, string ownedVar, Member m, ModelIndex index, int indentLevel, int depth, bool withChildren)
+    private void WriteOwnedMemberMapping(StringBuilder sb, string context, string ownedVar, Member m, ModelIndex index, int indentLevel, int depth, OwnerRow row)
     {
         var prop = CSharpNaming.ToPascalCase(m.Name);
         TypeRef type = m.Type;
@@ -414,10 +423,10 @@ public sealed partial class CSharpEmitter
         switch (ClassifyMember(type, index, context))
         {
             case OwnedKind.ValueObjectCollection:
-                WriteOwned(sb, context, ownedVar, "OwnsMany", prop, type.Element!.Name, index, indentLevel, depth + 1, withChildren);
+                WriteOwned(sb, context, ownedVar, "OwnsMany", prop, type.Element!.Name, index, indentLevel, depth + 1, row);
                 break;
             case OwnedKind.ScalarValueObject:
-                WriteOwned(sb, context, ownedVar, "OwnsOne", prop, type.Name, index, indentLevel, depth + 1, withChildren);
+                WriteOwned(sb, context, ownedVar, "OwnsOne", prop, type.Name, index, indentLevel, depth + 1, row);
                 break;
             case OwnedKind.SmartEnum:
                 AppendIndent(sb, indentLevel).Append(ownedVar).Append(".Property(x => x.").Append(prop)
@@ -428,7 +437,7 @@ public sealed partial class CSharpEmitter
                 AppendIndent(sb, indentLevel).Append(ownedVar).Append(".Property(x => x.").Append(prop)
                   .Append(").HasConversion(v => v.Value, v => new ").Append(type.Name).Append("(v));\n");
                 break;
-            case OwnedKind.OtherCollection when withChildren:
+            case OwnedKind.OtherCollection when row.WithChildren:
                 WriteCollectionColumn(sb, context, ownedVar, m, index, indentLevel);
                 break;
             case OwnedKind.OtherCollection:

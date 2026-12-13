@@ -86,6 +86,47 @@ public sealed partial class CSharpEmitter
             """.ReplaceLineEndings("\n"));
     }
 
+    /// <summary>
+    /// What owns a row that is being mapped: its type, the names of its key's properties, the model's type of
+    /// that key (the last part of it), and whether its aggregate has child entities.
+    /// </summary>
+    private sealed record OwnerRow(string Type, IReadOnlyList<string> Key, string KeyType, bool WithChildren);
+
+    /// <summary>
+    /// Names the key by which an owned row refers to its owner, and returns the names. EF Core looks for a
+    /// property called <c>&lt;Owner&gt;Id</c> when it is told of none, whatever its case, and takes the
+    /// model's own for it: an <c>orderId</c> of a line that an order holds would be overwritten with that
+    /// order's id, and changing it would move the line. So the name is one that no field has. Without child
+    /// entities it is written only where EF Core would take such a field, as it finds a name itself otherwise.
+    /// </summary>
+    private static IReadOnlyList<string> WriteForeignKey(
+        StringBuilder sb, string ownedVar, int indentLevel, OwnerRow owner, IReadOnlyList<Member> members)
+    {
+        var taken = members.Select(m => CSharpNaming.ToPascalCase(m.Name)).Append("Id").Append("OwnedId").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var wouldBeTaken = false;
+        var names = new List<string>();
+        foreach (var part in owner.Key)
+        {
+            var name = part.StartsWith(owner.Type, StringComparison.Ordinal) ? part : owner.Type + part;
+            wouldBeTaken |= members.Any(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase) && m.Type.Name == owner.KeyType);
+            while (!taken.Add(name))
+            {
+                name = "Owner" + name;
+            }
+
+            names.Add(name);
+        }
+
+        if (owner.WithChildren || wouldBeTaken)
+        {
+            AppendIndent(sb, indentLevel).Append(ownedVar).Append(".WithOwner().HasForeignKey(").Append(Quoted(names)).Append(");\n");
+        }
+
+        return names;
+    }
+
+    private static string Quoted(IEnumerable<string> names) => string.Join(", ", names.Select(n => $"\"{n}\""));
+
     private static string CollectionColumnsClass(string context) => context + "CollectionColumns";
 
     /// <summary>
