@@ -215,4 +215,135 @@ public class ChildEntityStoreTests
             """;
         Run(model, driver).ShouldBe("5 5:5 5:5,5");
     }
+
+    private const string ManyLists = """
+        context Shop {
+          value Note { text: String }
+          value Address { street: String  notes: List<Note> }
+          aggregate Orders root Order VERSIONED {
+            repository {
+              operations: add, getById, update
+              find byName(name: String): Order
+              find byLine(line: LineId): List<Order>
+            }
+            entity Line identified by LineId {
+              count: Int
+              command set(count: Int) { count -> count }
+              create make(id: LineId) { count -> 0 }
+            }
+            entity Order identified by OrderId {
+              name: String
+              address: Address
+              lines: List<Line>
+              command add(line: LineId) { lines.add(Line.make(id: line)) }
+              command set(line: LineId, count: Int) { lines.withId(line).set(count: count) }
+              create start(name: String, address: Address) { }
+            }
+          }
+        }
+        """;
+
+    [Fact]
+    public void Lists_side_by_side_are_read_by_a_query_each_and_a_save_in_between_is_noticed()
+    {
+        const string driver = """
+            using System.Data.Common;
+            using Microsoft.EntityFrameworkCore.Diagnostics;
+            using Shop;
+
+            /// <summary>Before the second query, runs what another save would.</summary>
+            public sealed class Between(string save) : DbCommandInterceptor
+            {
+                private int _queries;
+
+                public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+                    DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+                {
+                    if (++_queries == 2)
+                    {
+                        using var other = command.Connection!.CreateCommand();
+                        other.CommandText = save;
+                        other.ExecuteNonQuery();
+                    }
+
+                    return new(result);
+                }
+            }
+
+            public static class Driver
+            {
+                public static string Run()
+                {
+                    var order = Order.Start("one", new Address("street", [new Note("a"), new Note("b"), new Note("c")]));
+                    var ids = Enumerable.Range(0, 3).Select(_ => LineId.New()).ToList();
+                    ids.ForEach(order.Add);
+                    using var store = new Database<ShopDbContext>(order);
+                    var lines = new List<string>();
+                    foreach (var find in new Func<OrderRepository, Task<Order?>>[]
+                    {
+                        r => r.GetByIdAsync(order.Id),
+                        r => r.ByNameAsync("one"),
+                        async r => (await r.ByLineAsync(ids[1])).Single(),
+                    })
+                    {
+                        using var db = store.New();
+                        store.Commands.Clear();
+                        var repository = new OrderRepository(db);
+                        var read = find(repository).Result!;
+                        lines.Add($"{store.Commands.Count} queries: {read.Lines.Count} {read.Address.Notes.Count}, again {ReferenceEquals(read, repository.GetByIdAsync(order.Id).Result)} {store.Commands.Count}");
+                    }
+
+                    using var late = store.New(new Between("UPDATE Line SET Count = 7; UPDATE Orders SET Version = 1"));
+                    var orders = new OrderRepository(late);
+                    var mixed = orders.GetByIdAsync(order.Id).Result!;
+                    lines.Add($"read version {mixed.Version} with {mixed.Lines.Single(l => l.Id == ids[0]).Count}");
+                    mixed.Set(ids[1], 1);
+                    try { new UnitOfWork(late, orders).SaveChangesAsync().GetAwaiter().GetResult(); lines.Add("saved"); }
+                    catch (ConcurrencyConflictException e) { lines.Add(e.Message); }
+                    return string.Join("\n", lines);
+                }
+            }
+            """;
+        Run(ManyLists.Replace("VERSIONED", "versioned", StringComparison.Ordinal), driver).ShouldBe("""
+            3 queries: 3 3, again True 3
+            3 queries: 3 3, again True 3
+            3 queries: 3 3, again True 3
+            read version 0 with 7
+            Concurrency conflict on Order: expected version 0, found 1.
+            """.ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public void Without_a_version_to_notice_it_by_the_lists_are_read_by_one_query() =>
+        GeneratedProgram.Generate(ManyLists.Replace("VERSIONED", "", StringComparison.Ordinal))
+            .ShouldAllBe(f => !f.Contents.Contains("AsSplitQuery"));
+
+    /// <summary>The time taken grows with the number of rows, not with its square.</summary>
+    [Fact]
+    public void The_version_moves_once_for_many_changed_rows()
+    {
+        const string driver = """
+            using Shop;
+            public static class Driver
+            {
+                public static string Run()
+                {
+                    var order = Order.Start("one", new Address("street", Enumerable.Range(0, 10000).Select(n => new Note($"{n}")).ToList()));
+                    using var store = new Database<ShopDbContext>(order, Order.Start("two", new Address("street", [])));
+                    using var db = store.New();
+                    var read = db.Orders.Single(o => o.Name == "one");
+                    read.Add(LineId.New());
+                    foreach (var note in db.ChangeTracker.Entries<Note>().ToList())
+                    {
+                        note.Property(n => n.Text).CurrentValue += "!";
+                    }
+
+                    var time = System.Diagnostics.Stopwatch.StartNew();
+                    typeof(ShopDbContext).GetMethod("MoveVersions", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(db, null);
+                    return $"{read.Version} {time.Elapsed.TotalSeconds < 10}";
+                }
+            }
+            """;
+        Run(ManyLists.Replace("VERSIONED", "versioned", StringComparison.Ordinal), driver).ShouldBe("1 True");
+    }
 }

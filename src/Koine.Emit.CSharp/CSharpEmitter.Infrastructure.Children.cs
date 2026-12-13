@@ -12,7 +12,7 @@ public sealed partial class CSharpEmitter
 {
     /// <summary>The EF Core namespaces a <c>DbContext</c> that moves versions needs.</summary>
     private static readonly string[] VersioningDbContextUsings =
-        ["System.Linq", "System.Threading", "System.Threading.Tasks", "Microsoft.EntityFrameworkCore.ChangeTracking"];
+        ["System.Linq", "System.Threading", "System.Threading.Tasks", "Microsoft.EntityFrameworkCore.ChangeTracking", "Microsoft.EntityFrameworkCore.Metadata"];
 
     /// <summary>The roots of the aggregates that are versioned and have child entities.</summary>
     private static IReadOnlyList<EntityDecl> VersionedRootsWithChildren(string context, IEnumerable<AggregateDecl> aggregates, ModelIndex index) =>
@@ -46,9 +46,15 @@ public sealed partial class CSharpEmitter
                 private void MoveVersions()
                 {
                     var entries = ChangeTracker.Entries().ToList();
-                    var changed = entries
-                        .Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
-                        .Select(entry => RootOf(entry, entries))
+                    var changedRows = entries.Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted).ToList();
+                    if (changedRows.Count == 0)
+                    {
+                        return;
+                    }
+
+                    var byKey = ByKey(entries);
+                    var changed = changedRows
+                        .Select(entry => RootOf(entry, byKey))
                         .Where(root => root.Entity is {{isVersioned}} && root.State is EntityState.Unchanged or EntityState.Modified)
                         .DistinctBy(root => root.Entity, ReferenceEqualityComparer.Instance)
                         .ToList();
@@ -60,28 +66,36 @@ public sealed partial class CSharpEmitter
                 }
 
                 /// <summary>The aggregate root that a tracked row belongs to: itself, unless another row owns it.</summary>
-                internal EntityEntry RootOf(EntityEntry entry) => RootOf(entry, ChangeTracker.Entries().ToList());
+                internal EntityEntry RootOf(EntityEntry entry) => RootOf(entry, ByKey(ChangeTracker.Entries()));
 
-                private static EntityEntry RootOf(EntityEntry entry, List<EntityEntry> entries)
+                private static EntityEntry RootOf(EntityEntry entry, Dictionary<(IEntityType Type, object Key), EntityEntry> byKey)
                 {
-                    while (entry.Metadata.FindOwnership() is { } ownership)
+                    while (entry.Metadata.FindOwnership() is { } ownership
+                        && byKey.TryGetValue((ownership.PrincipalEntityType, KeyOf(entry, ownership.Properties)), out var owner))
                     {
-                        var key = ownership.Properties
-                            .Select(property => entry.Property(property.Name))
-                            .Select(property => entry.State == EntityState.Deleted ? property.OriginalValue : property.CurrentValue)
-                            .ToList();
-                        var owner = entries.FirstOrDefault(candidate => candidate.Metadata == ownership.PrincipalEntityType
-                            && ownership.PrincipalKey.Properties.Select(property => candidate.Property(property.Name).CurrentValue).SequenceEqual(key));
-                        if (owner is null)
-                        {
-                            break;
-                        }
-
                         entry = owner;
                     }
 
                     return entry;
                 }
+
+                private static Dictionary<(IEntityType Type, object Key), EntityEntry> ByKey(IEnumerable<EntityEntry> entries)
+                {
+                    var byKey = new Dictionary<(IEntityType Type, object Key), EntityEntry>();
+                    foreach (var entry in entries)
+                    {
+                        byKey.TryAdd((entry.Metadata, KeyOf(entry, entry.Metadata.FindPrimaryKey()!.Properties)), entry);
+                    }
+
+                    return byKey;
+                }
+
+                /// <summary>The values of a key, as pairs of pairs: equal when each value is.</summary>
+                private static object KeyOf(EntityEntry entry, IReadOnlyList<IProperty> properties)
+                    => properties
+                        .Select(property => entry.Property(property.Name))
+                        .Select(property => entry.State == EntityState.Deleted ? property.OriginalValue : property.CurrentValue)
+                        .Aggregate((object)"", (key, value) => (key, value));
 
             """.ReplaceLineEndings("\n"));
     }
@@ -123,6 +137,43 @@ public sealed partial class CSharpEmitter
         }
 
         return names;
+    }
+
+    /// <summary>
+    /// What a query for roots of <paramref name="aggregate"/> adds to be several: one for each list. A single
+    /// one joins the lists of a level, and so reads a row for each combination of their items. Several can
+    /// see a save that came between them. The root is always read first, with its version, so a change made
+    /// to such a mixture is refused when it is saved; that is why it is for versioned aggregates only.
+    /// </summary>
+    private static string SplitQuery(string context, AggregateDecl aggregate, ModelIndex index)
+    {
+        EntityDecl root = aggregate.RootEntity()!;
+        return aggregate.IsVersioned && index.ChildrenOf(context, root).Count > 0 && HasSiblingLists(root.Members)
+            ? ".AsSplitQuery()"
+            : "";
+
+        bool HasSiblingLists(IReadOnlyList<Member> members)
+        {
+            List<Member> lists = [.. Lists(members)];
+            return lists.Count > 1 || lists.Any(list => HasSiblingLists(MembersOf(list.Type.Element!.Name)));
+        }
+
+        // The lists of one row, which has the value objects it holds in it.
+        IEnumerable<Member> Lists(IReadOnlyList<Member> members)
+        {
+            var names = new HashSet<string>(members.Select(m => m.Name), StringComparer.Ordinal);
+            return members.Where(m => !MemberAnalysis.IsDerived(m, names)).SelectMany(m => ClassifyMember(m.Type, index, context) switch
+            {
+                OwnedKind.ValueObjectCollection => [m],
+                OwnedKind.ScalarValueObject => Lists(MembersOf(m.Type.Name)),
+                _ => Enumerable.Empty<Member>(),
+            });
+        }
+
+        IReadOnlyList<Member> MembersOf(string type) =>
+            !index.TryGetDeclIn(context, type, out TypeDecl decl) ? []
+            : decl is EntityDecl entity ? entity.Members
+            : decl is ValueObjectDecl value ? value.Members : [];
     }
 
     private static string Quoted(IEnumerable<string> names) => string.Join(", ", names.Select(n => $"\"{n}\""));

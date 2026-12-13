@@ -43,6 +43,7 @@ public sealed partial class CSharpEmitter
         IReadOnlyList<string> ops = agg.Repository?.Operations ?? DefaultRepositoryOps;
         IReadOnlyList<FinderDecl> finders = agg.Repository?.Finders ?? Array.Empty<FinderDecl>();
         var hasChildren = emit.Index.ChildrenOf(context, root).Count > 0;
+        var split = SplitQuery(context, agg, emit.Index);
 
         var rootProps = new HashSet<string>(
             root.Members.Select(m => CSharpNaming.ToPascalCase(m.Name)), StringComparer.Ordinal) { "Id" };
@@ -59,7 +60,17 @@ public sealed partial class CSharpEmitter
             sb.Append('\n');
             sb.Append(Indent).Append("public async Task<").Append(rootName).Append("?> GetByIdAsync(")
               .Append(idType).Append(" id, CancellationToken ct = default)\n");
-            sb.Append(Indent).Append(Indent).Append("=> await _context.").Append(set).Append(".FindAsync(new object?[] { id }, ct);\n");
+            sb.Append(Indent).Append(Indent);
+            if (split.Length > 0)
+            {
+                // As FindAsync does, but that is one query.
+                sb.Append("=> _context.").Append(set).Append(".Local.FindEntry(id)?.Entity\n");
+                sb.Append(Indent).Append(Indent).Append(Indent).Append("?? await _context.").Append(set).Append(split).Append(".FirstOrDefaultAsync(x => x.Id == id, ct);\n");
+            }
+            else
+            {
+                sb.Append("=> await _context.").Append(set).Append(".FindAsync(new object?[] { id }, ct);\n");
+            }
         }
 
         if (ops.Contains("add"))
@@ -83,7 +94,7 @@ public sealed partial class CSharpEmitter
 
         foreach (FinderDecl finder in finders)
         {
-            WriteFinderImpl(sb, set, rootName, finder, rootProps, ChildFinderConditions(context, agg, finder.Parameters, emit.Index), typeMapper);
+            WriteFinderImpl(sb, set, rootName, finder, rootProps, ChildFinderConditions(context, agg, finder.Parameters, emit.Index), split, typeMapper);
         }
 
         sb.Append("}\n");
@@ -91,7 +102,7 @@ public sealed partial class CSharpEmitter
         var body = sb.ToString();
         // Finder queries pull in EF's async LINQ operators; CRUD-only repositories need no EF using
         // (Find/Add/Update/Remove are DbSet instance methods). System.Linq follows the `.Where(` scan.
-        var requiredUsings = finders.Count > 0 || (hasChildren && ops.Contains("update")) ? RepositoryQueryUsings : Array.Empty<string>();
+        var requiredUsings = finders.Count > 0 || (hasChildren && ops.Contains("update")) || (split.Length > 0 && ops.Contains("getById")) ? RepositoryQueryUsings : Array.Empty<string>();
         return new EmittedFile(
             PathFor(emit, context, KindFolder.Infrastructure, $"{className}.cs"),
             Assemble(emit, LayerNs(context, KindFolder.Infrastructure), body, usesLinq: body.Contains(".Where(", StringComparison.Ordinal) || body.Contains(".Any(", StringComparison.Ordinal), requiredUsings));
@@ -135,7 +146,7 @@ public sealed partial class CSharpEmitter
     /// </summary>
     private void WriteFinderImpl(
         StringBuilder sb, string set, string rootName, FinderDecl finder, ISet<string> rootProps,
-        IEnumerable<string> childConditions, CSharpTypeMapper typeMapper)
+        IEnumerable<string> childConditions, string split, CSharpTypeMapper typeMapper)
     {
         var isList = finder.ResultType.Name == ModelIndex.ListTypeName;
         var method = CSharpNaming.ToPascalCase(finder.Name) + "Async";
@@ -162,13 +173,15 @@ public sealed partial class CSharpEmitter
                 sb.Append(".Where(x => ").Append(predicate).Append(')');
             }
 
-            sb.Append(".ToListAsync(ct);\n");
+            sb.Append(split).Append(".ToListAsync(ct);\n");
         }
         else
         {
             sb.Append(Indent).Append("public Task<").Append(rootName).Append("?> ")
               .Append(method).Append('(').Append(paramList).Append("CancellationToken ct = default)\n");
-            sb.Append(Indent).Append(Indent).Append("=> _context.").Append(set).Append(".FirstOrDefaultAsync(");
+            // Each of several queries looks for the first root again, so it has to be the same one.
+            sb.Append(Indent).Append(Indent).Append("=> _context.").Append(set)
+              .Append(split.Length > 0 ? split + ".OrderBy(x => x.Id)" : "").Append(".FirstOrDefaultAsync(");
             if (predicate.Length > 0)
             {
                 sb.Append("x => ").Append(predicate).Append(", ");
