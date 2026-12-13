@@ -45,6 +45,14 @@ internal static class ChildEntityValidator
 
         foreach (AggregateDecl aggregate in ctx.Types.OfType<AggregateDecl>())
         {
+            List<EntityDecl> entities = [.. children.Values.Where(c => c.Root.Name == aggregate.RootName).SelectMany(c => new[] { c.Owner, c.Entity }).Distinct()];
+            if (!aggregate.IsVersioned && entities.SelectMany(e => e.Commands).SelectMany(c => c.Body).Any(s => s is ChildStmt))
+            {
+                diagnostics.Add(Diagnostic.Warning(DiagnosticCodes.UnversionedChildren,
+                    $"aggregate '{aggregate.Name}' changes child entities and is not versioned: two saves that each change a different one both succeed, which can break a rule they share; write 'aggregate {aggregate.Name} root {aggregate.RootName} versioned'",
+                    aggregate.Span));
+            }
+
             foreach (FinderDecl finder in aggregate.Repository?.Finders ?? [])
             {
                 foreach (Param parameter in finder.Parameters)

@@ -273,6 +273,7 @@ public static class DiagnosticCodes
     public const string ChildStatementOrder = "KOI1810";
     public const string ChildLookup = "KOI1811";
     public const string AmbiguousChildFinder = "KOI1812";
+    public const string UnversionedChildren = "KOI1813";
 
     // ---- Extension manifests, koine-extension.json (KOI5000–5099) ---------
     // Raised by Extensions/ExtensionManifestValidator and ExtensionLoader (issue #1937), not by the
@@ -532,6 +533,7 @@ public static class DiagnosticCodes
             [ChildStatementOrder] = D(ChildStatementOrder, "A command that changes child entities does not state its 'requires' first, then its changes, then its 'emit', 'publish' and 'result'.", DiagnosticCategory.Commands, DiagnosticSeverity.Error),
             [ChildLookup] = D(ChildLookup, "'withId' is applied to something other than a list of child entities, or is not given one id of that child entity.", DiagnosticCategory.Expressions, DiagnosticSeverity.Error),
             [AmbiguousChildFinder] = D(AmbiguousChildFinder, "A finder's parameter could mean a field of more than one child entity.", DiagnosticCategory.Declarations, DiagnosticSeverity.Error),
+            [UnversionedChildren] = D(UnversionedChildren, "An aggregate changes child entities and is not 'versioned', so two saves that each change a different child both succeed, which can break a rule they share.", DiagnosticCategory.Declarations, DiagnosticSeverity.Warning),
 
             // ---- Extension manifests -----------------------------------------
             [ExtensionIdMismatch] = D(ExtensionIdMismatch, "An extension manifest's 'id' is not lowercase kebab-case (^[a-z0-9][a-z0-9-]*$) or does not equal the extension's folder name.", DiagnosticCategory.Extensions, DiagnosticSeverity.Error),

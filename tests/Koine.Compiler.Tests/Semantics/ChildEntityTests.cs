@@ -257,6 +257,23 @@ public class ChildEntityTests
         refusals.ShouldAllBe(d => d.Severity == DiagnosticSeverity.Error && d.Message.Contains(target));
     }
 
+    [Theory]
+    [InlineData("", true)]
+    [InlineData(" versioned", false)]
+    public void An_aggregate_that_changes_its_children_is_to_be_versioned(string versioned, bool warned)
+    {
+        IReadOnlyList<Diagnostic> found = new KoineCompiler().Diagnose(Model.Replace("root Course {", $"root Course{versioned} {{", StringComparison.Ordinal));
+        if (!warned)
+        {
+            found.ShouldBeEmpty();
+            return;
+        }
+
+        Diagnostic warning = found.ShouldHaveSingleItem();
+        (warning.Code, warning.Severity).ShouldBe((DiagnosticCodes.UnversionedChildren, DiagnosticSeverity.Warning));
+        warning.Message.ShouldContain("'aggregate Courses root Course versioned'");
+    }
+
     [Fact]
     public void The_living_docs_show_the_effects_in_the_order_they_are_written()
     {

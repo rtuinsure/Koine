@@ -2260,6 +2260,7 @@ abstract Koine.Compiler.Ast.ChildStmt.Operation.init -> void
 const Koine.Compiler.Ast.BuiltinOps.ChildAddOp = "add" -> string!
 const Koine.Compiler.Ast.BuiltinOps.ChildLookupOp = "withId" -> string!
 const Koine.Compiler.Diagnostics.DiagnosticCodes.AmbiguousChildFinder = "KOI1812" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.UnversionedChildren = "KOI1813" -> string!
 const Koine.Compiler.Diagnostics.DiagnosticCodes.ChildArgument = "KOI1804" -> string!
 const Koine.Compiler.Diagnostics.DiagnosticCodes.ChildCommandOutsideOwner = "KOI1805" -> string!
 const Koine.Compiler.Diagnostics.DiagnosticCodes.ChildEntitiesUnsupportedByTarget = "KOI1702" -> string!
