@@ -220,7 +220,7 @@ public class ChildEntityStoreTests
         context Shop {
           value Note { text: String }
           value Address { street: String  notes: List<Note> }
-          aggregate Orders root Order VERSIONED {
+          aggregate Orders root Order versioned {
             repository {
               operations: add, getById, update
               find byName(name: String): Order
@@ -243,33 +243,15 @@ public class ChildEntityStoreTests
         }
         """;
 
+    /// <summary>
+    /// A root and all its children are read by one statement, whatever finds it. With a query for each list, a save
+    /// between two of them gives a root that never was: a finder of one root can even take its lists from another.
+    /// </summary>
     [Fact]
-    public void Lists_side_by_side_are_read_by_a_query_each_and_a_save_in_between_is_noticed()
+    public void An_aggregate_is_read_whole_by_one_query()
     {
         const string driver = """
-            using System.Data.Common;
-            using Microsoft.EntityFrameworkCore.Diagnostics;
             using Shop;
-
-            /// <summary>Before the second query, runs what another save would.</summary>
-            public sealed class Between(string save) : DbCommandInterceptor
-            {
-                private int _queries;
-
-                public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-                    DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
-                {
-                    if (++_queries == 2)
-                    {
-                        using var other = command.Connection!.CreateCommand();
-                        other.CommandText = save;
-                        other.ExecuteNonQuery();
-                    }
-
-                    return new(result);
-                }
-            }
-
             public static class Driver
             {
                 public static string Run()
@@ -288,35 +270,16 @@ public class ChildEntityStoreTests
                     {
                         using var db = store.New();
                         store.Commands.Clear();
-                        var repository = new OrderRepository(db);
-                        var read = find(repository).Result!;
-                        lines.Add($"{store.Commands.Count} queries: {read.Lines.Count} {read.Address.Notes.Count}, again {ReferenceEquals(read, repository.GetByIdAsync(order.Id).Result)} {store.Commands.Count}");
+                        var read = find(new OrderRepository(db)).Result!;
+                        lines.Add($"{store.Commands.Count}: {read.Lines.Count} {read.Address.Notes.Count}");
                     }
 
-                    using var late = store.New(new Between("UPDATE Line SET Count = 7; UPDATE Orders SET Version = 1"));
-                    var orders = new OrderRepository(late);
-                    var mixed = orders.GetByIdAsync(order.Id).Result!;
-                    lines.Add($"read version {mixed.Version} with {mixed.Lines.Single(l => l.Id == ids[0]).Count}");
-                    mixed.Set(ids[1], 1);
-                    try { new UnitOfWork(late, orders).SaveChangesAsync().GetAwaiter().GetResult(); lines.Add("saved"); }
-                    catch (ConcurrencyConflictException e) { lines.Add(e.Message); }
                     return string.Join("\n", lines);
                 }
             }
             """;
-        Run(ManyLists.Replace("VERSIONED", "versioned", StringComparison.Ordinal), driver).ShouldBe("""
-            3 queries: 3 3, again True 3
-            3 queries: 3 3, again True 3
-            3 queries: 3 3, again True 3
-            read version 0 with 7
-            Concurrency conflict on Order: expected version 0, found 1.
-            """.ReplaceLineEndings("\n"));
+        Run(ManyLists, driver).ShouldBe("1: 3 3\n1: 3 3\n1: 3 3");
     }
-
-    [Fact]
-    public void Without_a_version_to_notice_it_by_the_lists_are_read_by_one_query() =>
-        GeneratedProgram.Generate(ManyLists.Replace("VERSIONED", "", StringComparison.Ordinal))
-            .ShouldAllBe(f => !f.Contents.Contains("AsSplitQuery"));
 
     /// <summary>The time taken grows with the number of rows, not with its square.</summary>
     [Fact]
@@ -344,6 +307,6 @@ public class ChildEntityStoreTests
                 }
             }
             """;
-        Run(ManyLists.Replace("VERSIONED", "versioned", StringComparison.Ordinal), driver).ShouldBe("1 True");
+        Run(ManyLists, driver).ShouldBe("1 True");
     }
 }

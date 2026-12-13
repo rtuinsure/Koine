@@ -73,8 +73,9 @@ We will:
   `DbContext` when any row of its aggregate changes. A child has no version, so nothing else would notice two
   saves that each change a different one. Warn (KOI1813) when the root is not `versioned`: not an error, since a
   layer on top may add a version of its own;
-* read lists that are side by side with a query each, for a `versioned` root. One query multiplies them. A save that
-  comes between the queries moved the version, which was read first, so a change to such a mixture is refused;
+* read an aggregate with one query, though it multiplies lists that are side by side. A query for each list is
+  cheaper, but lets a save in between. The version finds out some of those mixtures, not all: a finder of one root
+  can take the lists of another, with a version that is current. Correct and slower is better;
 * drop a transition's check that a `requires` states already only while no statement in between can have changed
   what it reads;
 * have each such entity, and every other root of its context, keep copies of the value objects it is given, as EF

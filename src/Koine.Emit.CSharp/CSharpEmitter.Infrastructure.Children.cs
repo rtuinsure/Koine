@@ -139,43 +139,6 @@ public sealed partial class CSharpEmitter
         return names;
     }
 
-    /// <summary>
-    /// What a query for roots of <paramref name="aggregate"/> adds to be several: one for each list. A single
-    /// one joins the lists of a level, and so reads a row for each combination of their items. Several can
-    /// see a save that came between them. The root is always read first, with its version, so a change made
-    /// to such a mixture is refused when it is saved; that is why it is for versioned aggregates only.
-    /// </summary>
-    private static string SplitQuery(string context, AggregateDecl aggregate, ModelIndex index)
-    {
-        EntityDecl root = aggregate.RootEntity()!;
-        return aggregate.IsVersioned && index.ChildrenOf(context, root).Count > 0 && HasSiblingLists(root.Members)
-            ? ".AsSplitQuery()"
-            : "";
-
-        bool HasSiblingLists(IReadOnlyList<Member> members)
-        {
-            List<Member> lists = [.. Lists(members)];
-            return lists.Count > 1 || lists.Any(list => HasSiblingLists(MembersOf(list.Type.Element!.Name)));
-        }
-
-        // The lists of one row, which has the value objects it holds in it.
-        IEnumerable<Member> Lists(IReadOnlyList<Member> members)
-        {
-            var names = new HashSet<string>(members.Select(m => m.Name), StringComparer.Ordinal);
-            return members.Where(m => !MemberAnalysis.IsDerived(m, names)).SelectMany(m => ClassifyMember(m.Type, index, context) switch
-            {
-                OwnedKind.ValueObjectCollection => [m],
-                OwnedKind.ScalarValueObject => Lists(MembersOf(m.Type.Name)),
-                _ => Enumerable.Empty<Member>(),
-            });
-        }
-
-        IReadOnlyList<Member> MembersOf(string type) =>
-            !index.TryGetDeclIn(context, type, out TypeDecl decl) ? []
-            : decl is EntityDecl entity ? entity.Members
-            : decl is ValueObjectDecl value ? value.Members : [];
-    }
-
     private static string Quoted(IEnumerable<string> names) => string.Join(", ", names.Select(n => $"\"{n}\""));
 
     private static string CollectionColumnsClass(string context) => context + "CollectionColumns";

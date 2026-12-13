@@ -201,19 +201,19 @@ non-versioned aggregate emits no `Version` property and no `ConcurrencyConflictE
 
 ### 14.3.4 Aggregates with child entities
 
-**Reading.** An aggregate is read whole. One SQL query gives a row for every combination of the items of lists
-that are side by side: three lists of 100 make a million rows. So the repository of a `versioned` root with such
-lists reads each list with a query of its own (`AsSplitQuery`). Another save can come between those queries. The
-root, with its version, is read first, so saving a change made to such a mixture is refused as a conflict. Code
-that only reads, and may not see a mixture, reads in a transaction with snapshot isolation.
+**Reading.** An aggregate is read whole, by one SQL query, so that its root and children are as they were at one
+moment. (On SQL Server that needs the database option `READ_COMMITTED_SNAPSHOT`, or snapshot isolation.)
 
-A root that is not `versioned` has nothing to refuse such a save by, so it is read with one query. If its lists are
-long, make it `versioned`, or choose split queries yourself, for the whole `DbContext`, when something else tells
-you of a save in between:
+That query gives a row for every combination of the items of lists that are side by side: two lists of 100 make
+10 000 rows, and three make a million. A list inside the items of another does not multiply it. So keep lists that
+can both grow long out of one entity: make one of them an aggregate of its own, which refers to the root by its id.
 
-```csharp
-options.UseSqlServer(connection, sql => sql.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery));
-```
+:::caution
+Do not turn on EF Core's split queries (`QuerySplittingBehavior.SplitQuery`) for such a `DbContext`. They read each
+list on its own, and a save in between gives a root that never was: an old root with newer children, or, from a
+finder of one root, the lists of another. Its version does not always tell, so saving a change to it can succeed,
+and code that only reads never finds out.
+:::
 
 **Saving.** Load a root, change it and save it with one `DbContext`. The rows of a list of value objects have keys
 that only the `DbContext` that read them knows, so EF Core cannot update such a root from another one: the save
