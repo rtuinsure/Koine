@@ -1403,7 +1403,8 @@ public sealed partial class CSharpEmitter : IEmitter
     internal static bool IsValueObjectList(TypeRef type, ModelIndex index, string? context) =>
         CSharpTypeMapper.IsList(type)
         && type.Element is { } element
-        && index.Classify(context, element.Name) == TypeKind.Value;
+        // TRIAL: a list of child entities is owned and backed in the same way.
+        && index.Classify(context, element.Name) is TypeKind.Value or TypeKind.Entity;
 
     /// <summary>
     /// Classifies a member's type into the single <see cref="OwnedKind"/> that drives <b>both</b> the EF
@@ -1464,7 +1465,7 @@ public sealed partial class CSharpEmitter : IEmitter
     /// </summary>
     private static bool NeedsPersistenceConstructor(EntityDecl entity, bool isRoot, ModelIndex index, string? context)
     {
-        if (isRoot)
+        if (isRoot || index.IsChildEntity(context, entity.Name))
         {
             return true;
         }
@@ -1692,6 +1693,47 @@ public sealed partial class CSharpEmitter : IEmitter
                 .Select(t => t.Field),
             StringComparer.Ordinal);
 
+    /// <summary>
+    /// TRIAL: a child added (refused when its id is held already), or found by its id (refused when
+    /// none has it) and one of its commands run, in the place it is written among the transitions.
+    /// </summary>
+    private static void WriteChildStatement(StringBuilder sb, EntityDecl entity, CommandStmt stmt, CSharpExpressionTranslator translator, ModelIndex index)
+    {
+        var pad = Indent + Indent;
+        (string field, IReadOnlyList<EmitArg> given, string? message) = stmt is ChildAdd a
+            ? (a.Field, a.Args, a.Message)
+            : (((ChildCall)stmt).Field, ((ChildCall)stmt).Args, ((ChildCall)stmt).Message);
+        EntityDecl child = index.ChildOf(translator.Context, entity.Members.First(m => m.Name == field).Type)!;
+        IReadOnlyList<Param> parameters = stmt is ChildAdd add
+            ? child.Factories.First(f => f.Name == add.FactoryName).Parameters
+            : child.Commands.First(c => c.Name == ((ChildCall)stmt).CommandName).Parameters;
+        var list = BackingFieldName(field);
+        var args = string.Join(", ", parameters.Select(p =>
+            given.FirstOrDefault(g => g.Field == p.Name) is { } g
+                ? $"{CSharpNaming.ToCamelCase(p.Name)}: {translator.TranslateTopLevel(g.Value, CSharpExpressionTranslator.NameMode.Property, index.Classify(translator.Context, p.Type.Name) == TypeKind.Enum ? p.Type.Name : null)}"
+                : $"{CSharpNaming.ToCamelCase(p.Name)}: null"));
+        var rule = (message ?? (stmt is ChildAdd ? $"a {child.Name} with that id is there already" : $"no {child.Name} has that id")).Replace("\\", "\\\\").Replace("\"", "\\\"");
+        var refusal = $"throw new DomainInvariantViolationException(type: nameof({entity.Name}), rule: \"{rule}\")";
+
+        // A scope of its own, so two statements do not share the local's name.
+        sb.Append(pad).Append("{\n");
+        if (stmt is ChildAdd made)
+        {
+            sb.Append(pad).Append(Indent).Append("var child__ = ").Append(child.Name).Append('.').Append(CSharpNaming.ToPascalCase(made.FactoryName)).Append('(').Append(args).Append(");\n");
+            sb.Append(pad).Append(Indent).Append("if (").Append(list).Append(".Exists(c => c.Id == child__.Id)) ").Append(refusal).Append(";\n");
+            sb.Append(pad).Append(Indent).Append(list).Append(".Add(child__);\n");
+        }
+        else
+        {
+            var call = (ChildCall)stmt;
+            sb.Append(pad).Append(Indent).Append("var childId__ = ").Append(translator.TranslateTopLevel(call.Id, CSharpExpressionTranslator.NameMode.Property)).Append(";\n");
+            sb.Append(pad).Append(Indent).Append("var child__ = ").Append(list).Append(".Find(c => c.Id == childId__) ?? ").Append(refusal).Append(";\n");
+            sb.Append(pad).Append(Indent).Append("child__.").Append(CSharpNaming.ToPascalCase(call.CommandName)).Append('(').Append(args).Append(");\n");
+        }
+
+        sb.Append(pad).Append("}\n");
+    }
+
     /// <summary>Emits a command as a public method: preconditions, transitions, then an invariant re-check.</summary>
     private void WriteCommand(
         StringBuilder sb,
@@ -1711,7 +1753,8 @@ public sealed partial class CSharpEmitter : IEmitter
 
         sb.Append('\n');
         WriteXmlDoc(sb, cmd.Doc, Indent);
-        sb.Append(Indent).Append("public ").Append(returnTypeName).Append(' ').Append(CSharpNaming.ToPascalCase(cmd.Name))
+        // TRIAL: only the entity that owns a child runs its commands, so its own rules are checked after each.
+        sb.Append(Indent).Append(index.IsChildEntity(translator.Context, entity.Name) ? "internal " : "public ").Append(returnTypeName).Append(' ').Append(CSharpNaming.ToPascalCase(cmd.Name))
           .Append('(').Append(paramList).Append(")\n");
         sb.Append(Indent).Append("{\n");
 
@@ -1759,8 +1802,25 @@ public sealed partial class CSharpEmitter : IEmitter
             sb.Append('\n');
         }
 
-        foreach (Transition tr in transitions)
+        var changesChildren = cmd.Body.Any(s => s is ChildAdd or ChildCall);
+        if (requires.Count > 0 && transitions.Count == 0 && changesChildren)
         {
+            sb.Append('\n');
+        }
+
+        foreach (CommandStmt stmt in cmd.Body)
+        {
+            if (stmt is ChildAdd or ChildCall)
+            {
+                WriteChildStatement(sb, entity, stmt, translator, index);
+                continue;
+            }
+
+            if (stmt is not Transition tr)
+            {
+                continue;
+            }
+
             // Resolved in the entity's own context (R13.2, #1870): the transition target is a bare
             // enum member, and this hint is what binds it to the FIELD's enum rather than to whichever
             // same-named enum the flat table happened to hold.
@@ -1823,7 +1883,7 @@ public sealed partial class CSharpEmitter : IEmitter
         }
 
         // 3. Re-check every entity invariant after the state change (one shared method).
-        if (transitions.Count > 0 && entity.Invariants.Count > 0)
+        if ((transitions.Count > 0 || changesChildren) && entity.Invariants.Count > 0)
         {
             sb.Append('\n');
             sb.Append(Indent).Append(Indent).Append("CheckInvariants();\n");
@@ -2067,7 +2127,7 @@ public sealed partial class CSharpEmitter : IEmitter
             }
             else if (!HasCtorDefault(m))
             {
-                args.Add($"{paramName}: default!");
+                args.Add(index.ChildOf(translator.Context, m.Type) is null ? $"{paramName}: default!" : $"{paramName}: []");
             }
             // else: omit — the constructor's C# default value supplies it.
         }
@@ -2436,6 +2496,7 @@ public sealed partial class CSharpEmitter : IEmitter
     /// <summary>True when any emitted expression for an entity (incl. commands) uses a LINQ-backed op.</summary>
     private static bool EntityUsesLinq(EntityDecl e) =>
         UsesLinq(e.Members, e.Invariants)
+        || e.Commands.SelectMany(c => c.Body).Any(s => s is ChildAdd or ChildCall)
         || e.Commands.SelectMany(c => c.Body).Any(s => s switch
         {
             RequiresClause r => ExprUsesLinq(r.Condition),

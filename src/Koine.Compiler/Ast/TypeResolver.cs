@@ -420,9 +420,21 @@ public sealed class TypeResolver
         protected override KoineType VisitCall(CallExpr n)
         {
             var op = n.Method;
+
+            // TRIAL (route B): each answers what it is given, changed.
+            if (op is "append" or "updateWhere" or "with")
+            {
+                return Visit(n.Target);
+            }
+
+            if (op == "withId")
+            {
+                return Visit(n.Target).SequenceElement ?? ErrorType.Instance;
+            }
+
             if (BuiltinOps.StringCallOps.Contains(op))
             {
-                return Bool;          // startsWith/endsWith/contains
+                return Bool;         // startsWith/endsWith/contains
             }
 
             if (BuiltinOps.CollectionPredicateOps.Contains(op))

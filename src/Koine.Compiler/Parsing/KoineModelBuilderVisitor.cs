@@ -978,6 +978,25 @@ public sealed class KoineModelBuilderVisitor : KoineParserBaseVisitor<object?>
             return new ResultClause(BuildExpression(res.expression())) { Span = SpanOf(res) };
         }
 
+        if (ctx.childAdd() is { } add)
+        {
+            return new ChildAdd(
+                add.softName(0).GetText(), add.typeName().GetText(), add.softName(2).GetText(),
+                BuildArgs(add.emitArgList()), MessageOf(add.StringLiteral())) { Span = SpanOf(add) };
+        }
+
+        if (ctx.childCall() is { } child)
+        {
+            return new ChildCall(
+                child.softName(0).GetText(), BuildExpression(child.expression()), child.softName(2).GetText(),
+                BuildArgs(child.emitArgList()), MessageOf(child.StringLiteral())) { Span = SpanOf(child) };
+        }
+
+        List<EmitArg> BuildArgs(KoineParser.EmitArgListContext? list) =>
+            list is null ? [] : [.. list.emitArg().Select(a => new EmitArg(a.softName()?.GetText() ?? string.Empty, BuildExpression(a.expression())) { Span = SpanOf(a) })];
+
+        string? MessageOf(ITerminalNode? text) => text is null ? null : UnescapeString(StripQuotes(text.GetText()));
+
         KoineParser.TransitionContext? transition = ctx.transition();
         return new Transition(transition.softName().GetText(), BuildExpression(transition.expression()))
         {
@@ -1341,7 +1360,11 @@ public sealed class KoineModelBuilderVisitor : KoineParserBaseVisitor<object?>
     private Expr BuildExpression(KoineParser.ExpressionContext? ctx) =>
         // On a recovered (error) parse a required expression can be absent; yield a placeholder
         // empty identifier rather than throwing. The syntax error is reported elsewhere.
-        ctx is null ? new IdentifierExpr(string.Empty) : BuildLet(ctx.letExpr());
+        ctx is null ? new IdentifierExpr(string.Empty)
+        // TRIAL: `t with a = e` is kept as a call, `t.with(a => e)`, so no visitor needs a new node.
+        : ctx.WITH() is null ? BuildLet(ctx.letExpr())
+        : new CallExpr(BuildLet(ctx.letExpr()), "with",
+            [.. ctx.withField().Select(f => new LambdaExpr(f.softName().GetText(), BuildGuard(f.guardExpr())) { Span = SpanOf(f) })]) { Span = SpanOf(ctx) };
 
     private Expr BuildLet(KoineParser.LetExprContext? ctx)
     {

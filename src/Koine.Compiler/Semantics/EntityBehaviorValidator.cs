@@ -168,6 +168,10 @@ internal static class EntityBehaviorValidator
                         }
                         break;
 
+                    case ChildAdd or ChildCall:
+                        ValidateChild(stmt, memberByName, resolver.Context, index, checker, scope, diagnostics);
+                        break;
+
                     case EmitClause emit:
                         if (!emitAllowed)
                         {
@@ -366,8 +370,9 @@ internal static class EntityBehaviorValidator
                 // On a Guid identity the factory still mints `var id = <Id>.New();`, so an `id`
                 // parameter would collide; and a param named `id` whose type is not the identity type
                 // stays rejected everywhere.
-                var isExplicitIdParameter = entity.IdStrategy != IdentityStrategy.Guid
-                    && MemberAnalysis.IsIdentityTypeRef(p.Type, entity.IdentityName);
+                // TRIAL: a Guid factory may be given its id too, as a parameter named `id` (a child's id is
+                // minted by whoever asks for it, so that an event or an answer can name it).
+                var isExplicitIdParameter =MemberAnalysis.IsIdentityTypeRef(p.Type, entity.IdentityName);
                 if (string.Equals(p.Name, "id", StringComparison.OrdinalIgnoreCase) && !isExplicitIdParameter)
                 {
                     diagnostics.Add(Diagnostic.Error(DiagnosticCodes.ReservedFactoryParameter,
@@ -428,6 +433,7 @@ internal static class EntityBehaviorValidator
             {
                 if (!MemberAnalysis.IsDerived(m, memberNames)
                     && m.Initializer is null && !m.Type.IsOptional
+                    && index.ChildOf(resolver.Context, m.Type) is null // TRIAL: a list of children starts empty
                     && !initialized.Contains(m.Name)
                     && !AnyParamAutoBinds(factory.Parameters, m))
                 {
@@ -436,6 +442,52 @@ internal static class EntityBehaviorValidator
                         factory.Span));
                 }
             }
+        }
+    }
+
+    /// <summary>TRIAL: a child statement names a list of child entities, and gives the child's factory or command what it takes.</summary>
+    private static void ValidateChild(
+        CommandStmt stmt, IReadOnlyDictionary<string, Member> members, string? context, ModelIndex index,
+        ExpressionChecker checker, TypeScope scope, List<Diagnostic> diagnostics)
+    {
+        void Error(string message) => diagnostics.Add(Diagnostic.Error(DiagnosticCodes.InvalidTransitionTarget, message, stmt.Span));
+
+        (string field, IReadOnlyList<EmitArg> args) = stmt is ChildAdd a ? (a.Field, a.Args) : (((ChildCall)stmt).Field, ((ChildCall)stmt).Args);
+        if (index.ChildOf(context, members.TryGetValue(field, out Member? member) ? member.Type : null) is not { } child)
+        {
+            Error($"'{field}' is not a list of child entities");
+            return;
+        }
+
+        IReadOnlyList<Param>? parameters = stmt is ChildAdd add
+            ? add.EntityName == child.Name ? child.Factories.FirstOrDefault(f => f.Name == add.FactoryName)?.Parameters : null
+            : child.Commands.FirstOrDefault(c => c.Name == ((ChildCall)stmt).CommandName)?.Parameters;
+        if (parameters is null)
+        {
+            Error($"'{child.Name}' has no such {(stmt is ChildAdd ? "create" : "command")}");
+            return;
+        }
+
+        if (stmt is ChildCall call)
+        {
+            checker.CheckEmitArg(call.Id, new TypeRef(child.IdentityName), child.Name, "id", scope);
+        }
+
+        foreach (Param p in parameters)
+        {
+            if (args.FirstOrDefault(x => x.Field == p.Name) is { } given)
+            {
+                checker.CheckEmitArg(given.Value, p.Type, child.Name, p.Name, scope);
+            }
+            else if (!p.Type.IsOptional)
+            {
+                Error($"'{p.Name}' is not given");
+            }
+        }
+
+        foreach (EmitArg extra in args.Where(x => parameters.All(p => p.Name != x.Field)))
+        {
+            Error($"'{extra.Field}' is not one of its parameters");
         }
     }
 

@@ -83,7 +83,9 @@ PUBLISH            : 'publish' ;
 PUBLISHES          : 'publishes' ;
 SUBSCRIBES         : 'subscribes' ;
 WHEN       : 'when' ;
-IF         : 'if' ;
+// TRIAL (nested entities, route B): `t with endsOn = end` copies a value with some fields replaced.
+WITH       : 'with' ;
+IF        : 'if' ;
 THEN       : 'then' ;
 ELSE       : 'else' ;
 // R-let — expression-local bindings: `let x = e, y = e in body`. Neither `let`

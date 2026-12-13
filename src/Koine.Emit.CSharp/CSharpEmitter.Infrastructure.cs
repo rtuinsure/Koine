@@ -335,6 +335,12 @@ public sealed partial class CSharpEmitter
         var owned = OwnedBuilderName(prop, depth);
         var ownsMany = ownsMethod == "OwnsMany";
         var vo = index.TryGetDeclIn(context, voTypeName, out TypeDecl decl) ? decl as ValueObjectDecl : null;
+        IReadOnlyList<Member>? members = vo?.Members ?? (decl as EntityDecl)?.Members;
+
+        // TRIAL: an item with an id of its own is keyed by it. Its key is never the database's to give:
+        // EF Core takes an item whose key is set and "generated" for one it has, and updates no row.
+        var ownId = (decl as EntityDecl)?.IdentityName
+            ?? vo?.Members.FirstOrDefault(m => m.Name == "id" && ClassifyMember(m.Type, index, context) == OwnedKind.ForeignId)?.Type.Name;
         AppendIndent(sb, indentLevel).Append(builderVar).Append('.').Append(ownsMethod)
           .Append("(x => x.").Append(prop).Append(", ").Append(owned).Append(" =>\n");
         AppendIndent(sb, indentLevel).Append("{\n");
@@ -342,17 +348,22 @@ public sealed partial class CSharpEmitter
         // A value-object collection (OwnsMany) gets an explicit single-column surrogate key so its rows
         // persist on every provider (issue #171): EF's default composite synthesized key relies on a
         // store-generated shadow ordinal, which SQLite — a common dev/test provider — cannot supply.
-        if (ownsMany)
+        if (ownsMany && ownId is not null)
+        {
+            AppendIndent(sb, indentLevel + 1).Append(owned).Append(".HasKey(x => x.Id);\n");
+            AppendIndent(sb, indentLevel + 1).Append(owned).Append(".Property(x => x.Id).HasConversion(v => v.Value, v => new ").Append(ownId).Append("(v)).ValueGeneratedNever();\n");
+        }
+        else if (ownsMany)
         {
             var key = OwnedSurrogateKeyName(vo);
             AppendIndent(sb, indentLevel + 1).Append(owned).Append(".Property<int>(\"").Append(key).Append("\").ValueGeneratedOnAdd();\n");
             AppendIndent(sb, indentLevel + 1).Append(owned).Append(".HasKey(\"").Append(key).Append("\");\n");
         }
 
-        if (vo is not null)
+        if (members is not null)
         {
-            var voMemberNames = new HashSet<string>(vo.Members.Select(mm => mm.Name), StringComparer.Ordinal);
-            foreach (Member vm in vo.Members.Where(mm => !MemberAnalysis.IsDerived(mm, voMemberNames)))
+            var voMemberNames = new HashSet<string>(members.Select(mm => mm.Name), StringComparer.Ordinal);
+            foreach (Member vm in members.Where(mm => !MemberAnalysis.IsDerived(mm, voMemberNames) && !(ownsMany && ownId is not null && mm.Name == "id")))
             {
                 WriteOwnedMemberMapping(sb, context, owned, vm, index, indentLevel + 1, depth);
             }
@@ -489,6 +500,9 @@ public sealed partial class CSharpEmitter
                             ordered.Add(typeName);
                         }
 
+                        break;
+                    case TypeKind.Entity when index.ChildOf(context, type) is { } child:
+                        Walk(child.Members);
                         break;
                     case TypeKind.Value:
                         // Both a scalar value object (OwnsOne) and a value-object collection (OwnsMany)

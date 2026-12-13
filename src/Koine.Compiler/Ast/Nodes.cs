@@ -556,6 +556,18 @@ public sealed record RequiresClause(Expr Condition, string? Message) : CommandSt
 public sealed record Transition(string Field, Expr Value) : CommandStmt;
 
 /// <summary>
+/// TRIAL: adds a child entity, made by the child's own factory, to a list the entity owns:
+/// <c>Field.add(Entity.Factory(name: value, ...))</c>. Refused when the list holds the id already.
+/// </summary>
+public sealed record ChildAdd(string Field, string EntityName, string FactoryName, IReadOnlyList<EmitArg> Args, string? Message) : CommandStmt;
+
+/// <summary>
+/// TRIAL: runs a command of the one child entity with an id:
+/// <c>Field.withId(Id).Command(name: value, ...) "Message"</c>. Refused when the list holds none.
+/// </summary>
+public sealed record ChildCall(string Field, Expr Id, string CommandName, IReadOnlyList<EmitArg> Args, string? Message) : CommandStmt;
+
+/// <summary>
 /// A factory field initialization: <c>Field &lt;- Value</c>, supplying a member's
 /// value at construction time (used inside a <see cref="FactoryDecl"/> body).
 /// </summary>

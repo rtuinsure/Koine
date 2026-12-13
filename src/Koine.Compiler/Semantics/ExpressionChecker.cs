@@ -1106,7 +1106,11 @@ internal sealed class ExpressionChecker
                 $"optional value may be null; guard with isPresent or use '??' before '.{op}'", call);
         }
 
-        if (BuiltinOps.TakesLambda(op))
+        if (op is "append" or "updateWhere" or "with" or "withId")
+        {
+            CheckListChange(call, target, scope);
+        }
+        else if (BuiltinOps.TakesLambda(op))
         {
             if (target is not null && !IsIterable(target))
             {
@@ -1172,6 +1176,66 @@ internal sealed class ExpressionChecker
             {
                 Check(arg, scope);
             }
+        }
+    }
+
+    /// <summary>TRIAL (route B): <c>append(x)</c>, <c>updateWhere(p, f)</c> and <c>t with field = e</c>.</summary>
+    private void CheckListChange(CallExpr call, TypeRef? target, TypeScope scope)
+    {
+        if (target is null)
+        {
+            return;
+        }
+
+        if (call.Method == "with")
+        {
+            if (!_index.TryGetDecl(_resolver.Context, target.Name, out TypeDecl decl) || decl is not ValueObjectDecl value)
+            {
+                Report(DiagnosticCodes.OperationArgument, $"'with' copies a value object, not '{target.Name}'", call);
+                return;
+            }
+
+            var names = SemanticValidator.MemberNameSet(value.Members);
+            foreach (LambdaExpr field in call.Args.Cast<LambdaExpr>())
+            {
+                if (value.Members.FirstOrDefault(m => m.Name == field.Parameter) is not { } member || MemberAnalysis.IsDerived(member, names))
+                {
+                    Report(DiagnosticCodes.OperationArgument, $"'{field.Parameter}' is not a stored field of '{value.Name}'", call);
+                    continue;
+                }
+
+                CheckInitializationValue(field.Body, member.Type, member.Name, scope);
+            }
+
+            return;
+        }
+
+        if (TypeResolver.ElementOf(target) is not { } element)
+        {
+            Report(DiagnosticCodes.CollectionOperationOnNonCollection, $"'{call.Method}' cannot be applied to '{target.Name}'", call);
+            return;
+        }
+
+        if (call.Method == "append" && call.Args is [not LambdaExpr] && call.Args[0] is var added)
+        {
+            Check(added, scope);
+            if (_resolver.Infer(added, scope) is { } type && !Compatible(type, element))
+            {
+                Report(DiagnosticCodes.OperationArgument, $"'append' expects a '{element.Name}', but got '{type.Name}'", call);
+            }
+        }
+        else if (call.Method == "withId" && call.Args is [not LambdaExpr])
+        {
+            Check(call.Args[0], scope);
+        }
+        else if (call.Method == "updateWhere" && call.Args is [LambdaExpr where, LambdaExpr change])
+        {
+            Check(where.Body, scope.With(where.Parameter, KoineType.From(element, _index)));
+            Check(change.Body, scope.With(change.Parameter, KoineType.From(element, _index)));
+        }
+        else
+        {
+            Report(DiagnosticCodes.OperationArgument, $"wrong arguments for '{call.Method}'", call);
         }
     }
 

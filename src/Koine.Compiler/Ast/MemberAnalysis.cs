@@ -107,7 +107,8 @@ public static class MemberAnalysis
     {
         if (entity.IdStrategy == IdentityStrategy.Guid)
         {
-            return null;
+            // TRIAL: only a parameter named `id` gives a Guid entity its id.
+            return factory.Parameters.FirstOrDefault(p => p.Name == "id" && IsIdentityTypeRef(p.Type, entity.IdentityName));
         }
 
         IReadOnlyList<Param> ids = IdentityParameters(entity, factory);
