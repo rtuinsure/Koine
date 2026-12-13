@@ -92,7 +92,13 @@ internal static class CqrsValidator
                 // manufactured (#1886). It cannot mask a REAL mismatch — the hint is only honoured when
                 // the declared type genuinely declares that member.
                 var inferred = resolver.Infer(field.Projection, scope, field.Type);
-                if (inferred is not null && index.IsKnownType(resolver.Context, field.Type!.Name)
+                if (inferred is { IsOptional: true } && !field.Type!.IsOptional && HasGuard(field.Projection))
+                {
+                    diagnostics.Add(Diagnostic.Error(DiagnosticCodes.ReadModelFieldTypeMismatch,
+                        $"read model '{rm.Name}' field '{field.Name}' is not optional, but its value is absent when its 'when' condition is false; declare it '{field.Type!.Name}?', or give a fallback with '??'",
+                        field.Span));
+                }
+                else if (inferred is not null && index.IsKnownType(resolver.Context, field.Type!.Name)
                     && !MemberAnalysis.IsAssignable(inferred, field.Type!))
                 {
                     diagnostics.Add(Diagnostic.Error(DiagnosticCodes.ReadModelFieldTypeMismatch,
@@ -102,6 +108,8 @@ internal static class CqrsValidator
             }
         }
     }
+
+    private static bool HasGuard(KoineNode node) => node is GuardExpr || ChildNodes.Of(node).Any(HasGuard);
 
     /// <summary>
     /// Validates a query (R12.4): criteria parameter types and names, and that the

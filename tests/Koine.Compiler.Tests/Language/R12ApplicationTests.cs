@@ -520,6 +520,27 @@ public class R12ApplicationTests
             .ShouldContain(d => d.Code == DiagnosticCodes.ReadModelFieldTypeMismatch);
     }
 
+    /// <summary>A value with a `when` is absent when its condition is false, so the field that takes it is optional.</summary>
+    [Theory]
+    [InlineData("Int", "k when ok", false)]
+    [InlineData("Int", "if ok then (k when ok) else 1", false)]
+    [InlineData("Int?", "k when ok", true)]
+    [InlineData("Int", "(k when ok) ?? 0", true)]
+    public void A_read_model_field_takes_a_guarded_value_only_if_it_is_optional(string type, string projection, bool accepted)
+    {
+        var source = $$"""
+            context Alpha {
+              value Item { k: Int  ok: Bool }
+              readmodel ItemView from Item { z: {{type}} = {{projection}} }
+            }
+            """;
+        Diagnose(source).Select(d => d.Code).ShouldBe(accepted ? [] : [DiagnosticCodes.ReadModelFieldTypeMismatch]);
+        if (accepted)
+        {
+            TestSupport.Compile(new KoineCompiler().Compile(source, new CSharpEmitter()).Files).Errors.ShouldBeEmpty();
+        }
+    }
+
     // The cross-context false-negative guard: `Idle` is declared ONLY by `Zeta.Phase`, invisible from
     // `Alpha`. The declared-type hint must not manufacture a match for a member `Status` never declares.
     private const string CrossContextGenuineMismatch = """
