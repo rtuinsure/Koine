@@ -8,7 +8,7 @@ using Koine.Execution;
 namespace Koine.Compiler.Tests;
 
 /// <summary>
-/// The edges of a conditional assignment (ADR 0035) a code review found: a condition that needs a
+/// The edges of a conditional assignment (ADR 0036) a code review found: a condition that needs a
 /// parameter's type on a state-machine field, an optional condition, a refusal that could be switched
 /// off, the rewrite the refusal suggests, and what the scenario runners report for a command with
 /// several assignments to one field.
