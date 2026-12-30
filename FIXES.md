@@ -88,5 +88,6 @@ pinned exactly, fails to restore instead.
 |---|---|---|
 | `0.252.1-fixes.1` | `09cafbae` | The five fixes above. Pinned by domain-validation (`dotnet-tools.json` and its project files), whose test suite runs on it. |
 | `0.252.1-children.1` | `833dfd55`, on `feat/child-entities` | `0.252.1-fixes.1` with child entities (ADR 0035). It does not hold what `rt/all-fixes` gained on 2026-12-11 and 2026-12-12, so it has a name of its own, whose number goes up by itself. |
+| `0.252.1-children.2` | `436cc36e`, on `feat/conditional-assignment` | `0.252.1-children.1` with conditional assignment (ADR 0036): `field -> value when condition` in a command leaves the field alone where the condition does not hold. |
 
 When a release holds every fix, the projects that use this go back to the plain release version.

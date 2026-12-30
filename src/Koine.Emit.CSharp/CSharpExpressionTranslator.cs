@@ -1394,16 +1394,16 @@ internal sealed class CSharpExpressionTranslator
                 return;
 
             case BuiltinOps.ChildLookupOp:
-            {
-                // There is no child to read when none has the id, which is the caller's mistake: it gets a
-                // domain error that says so, not LINQ's "Sequence contains no matching element".
-                var child = _resolver.Infer(call.Target, EffectiveScope())?.Element?.Name
-                    ?? throw new NotSupportedException($"'{op}' on something that is not a list of child entities");
-                sb.Append('(').Append(t).Append(".FirstOrDefault(held__ => held__.Id == ").Append(Render(call.Args[0], mode))
-                  .Append(") ?? throw new DomainInvariantViolationException(type: nameof(").Append(child)
-                  .Append("), rule: \"no ").Append(child).Append(" has that id\"))");
-                return;
-            }
+                {
+                    // There is no child to read when none has the id, which is the caller's mistake: it gets a
+                    // domain error that says so, not LINQ's "Sequence contains no matching element".
+                    var child = _resolver.Infer(call.Target, EffectiveScope())?.Element?.Name
+                        ?? throw new NotSupportedException($"'{op}' on something that is not a list of child entities");
+                    sb.Append('(').Append(t).Append(".FirstOrDefault(held__ => held__.Id == ").Append(Render(call.Args[0], mode))
+                      .Append(") ?? throw new DomainInvariantViolationException(type: nameof(").Append(child)
+                      .Append("), rule: \"no ").Append(child).Append(" has that id\"))");
+                    return;
+                }
 
             default:
                 // A spec call: `o.IsLarge()` invokes a declared spec (a boolean predicate) on a

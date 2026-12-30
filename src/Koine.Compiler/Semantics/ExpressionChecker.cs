@@ -107,7 +107,6 @@ internal sealed class ExpressionChecker
                     Report(DiagnosticCodes.GuardBodyUntyped,
                         "the type of what this 'when' guards cannot be worked out, so its condition cannot be kept; give the value a declared field or parameter", g);
                 }
-
                 break;
 
             case BinaryExpr b:
@@ -1339,6 +1338,52 @@ internal sealed class ExpressionChecker
     }
 
     /// <summary>
+    /// Checks the condition of a conditional assignment (<c>field -&gt; value when condition</c>) is a
+    /// Bool that is always present. The condition's own operands are checked with the value, by
+    /// <see cref="CheckTransitionValue"/>.
+    /// </summary>
+    public void CheckAssignmentCondition(Expr condition, string fieldName, TypeScope scope)
+    {
+        if (_resolver.Infer(condition, scope) is not { } type)
+        {
+            return;
+        }
+
+        if (!TypeResolver.IsBool(type))
+        {
+            Report(DiagnosticCodes.AssignmentConditionNotBoolean,
+                $"the condition of the assignment to '{fieldName}' is '{FullName(type)}', not a Bool", condition);
+        }
+        else if (type.IsOptional)
+        {
+            // An absent condition neither holds nor fails, so "assign or keep" has no answer for it.
+            Report(DiagnosticCodes.AssignmentConditionNotBoolean,
+                $"the condition of the assignment to '{fieldName}' is an optional Bool, which may be absent; give it a fallback with '??'", condition);
+        }
+    }
+
+    /// <summary>
+    /// The guard of <c>let x = … in value when condition</c>: a <c>let</c> binds looser than
+    /// <c>when</c>, so the guard is the let's body and not the assignment's condition. Read as the rule
+    /// form it would assign unconditionally, which is never what the line says, so it is refused.
+    /// </summary>
+    internal static GuardExpr? GuardUnderLet(Expr value)
+    {
+        if (value is not LetExpr)
+        {
+            return null;
+        }
+
+        Expr body = value;
+        while (body is LetExpr let)
+        {
+            body = let.Body;
+        }
+
+        return body as GuardExpr;
+    }
+
+    /// <summary>
     /// Validates a state-transition value against the target field's type: the
     /// value's identifiers/ops are checked, a bare enum member is resolved against
     /// the field's enum, and an incompatible or unsafely-optional value is reported.
@@ -1346,6 +1391,13 @@ internal sealed class ExpressionChecker
     public void CheckTransitionValue(Expr value, TypeRef field, string fieldName, TypeScope scope)
     {
         Check(value, scope, field);
+
+        // A conditional assignment: the guard was checked above (its condition, and its body narrowed
+        // by it); the type that has to fit the field is the assigned value's, not the guard's.
+        if (value is GuardExpr guard)
+        {
+            value = guard.Body;
+        }
 
         TypeRef? type = ResolveEnumOperand(value, field, scope) ?? EffectiveType(value, scope);
         if (type is null)

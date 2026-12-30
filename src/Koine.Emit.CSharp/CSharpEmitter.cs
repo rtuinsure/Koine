@@ -1830,30 +1830,48 @@ public sealed partial class CSharpEmitter : IEmitter
             // unless that guard reduces to a single source check a precondition already
             // enforces, in which case it would be a verbatim duplicate. It is not one when
             // a statement since then has changed something it reads.
+            // A conditional transition (`field -> value when condition`) is written inside an `if`, with
+            // its state-machine guard: a transition that does not happen cannot be an illegal one.
+            var conditional = tr.GetCondition() is not null;
+            StringBuilder body = conditional ? new StringBuilder() : sb;
             if (expectedEnum is not null
                 && BuildStateMachineConditions(entity, tr, expectedEnum, translator, index, cmd.Parameters) is { } conds
                 && !(conds.Count == 1 && requiresConds.Contains(conds[0].Positive) && !ReadsAnyOf(entity, tr, changed, index)))
             {
-                WriteStateMachineGuard(sb, entity, conds, tr.Field, ((IdentifierExpr)tr.Value).Name);
+                WriteStateMachineGuard(body, entity, conds, tr.Field, ((IdentifierExpr)tr.GetAssigned()).Name);
             }
 
             changed.Add(tr.Field);
 
-            var value = translator.TranslateTopLevel(tr.Value, CSharpExpressionTranslator.NameMode.Property, expectedEnum);
+            var value = translator.TranslateTopLevel(tr.GetAssigned(), CSharpExpressionTranslator.NameMode.Property, expectedEnum);
             if (ft is not null && (CSharpTypeMapper.IsList(ft) || CSharpTypeMapper.IsSet(ft) || CSharpTypeMapper.IsMap(ft))
                 && KeepsCopies(entity, index, translator.Context))
             {
-                WriteCollectionTransition(sb, entity.Members.First(m => m.Name == tr.Field), value, typeMapper, index, translator.Context);
-                continue;
+                WriteCollectionTransition(body, entity.Members.First(m => m.Name == tr.Field), value, typeMapper, index, translator.Context);
             }
-
-            if (ft is not null && IsCopied(ft, index, translator.Context) && KeepsCopies(entity, index, translator.Context))
+            else
             {
-                value = KeptValue(ft, CSharpNaming.ToPascalCase(tr.Field), value, index, translator.Context);
+                if (ft is not null && IsCopied(ft, index, translator.Context) && KeepsCopies(entity, index, translator.Context))
+                {
+                    value = KeptValue(ft, CSharpNaming.ToPascalCase(tr.Field), value, index, translator.Context);
+                }
+
+                body.Append(Indent).Append(Indent).Append(CSharpNaming.ToPascalCase(tr.Field))
+                  .Append(" = ").Append(value).Append(";\n");
             }
 
-            sb.Append(Indent).Append(Indent).Append(CSharpNaming.ToPascalCase(tr.Field))
-              .Append(" = ").Append(value).Append(";\n");
+            if (conditional)
+            {
+                var condition = translator.TranslateTopLevel(tr.GetCondition()!, CSharpExpressionTranslator.NameMode.Property);
+                sb.Append(Indent).Append(Indent).Append("if (").Append(condition).Append(")\n");
+                sb.Append(Indent).Append(Indent).Append("{\n");
+                foreach (var line in body.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    sb.Append(Indent).Append(line).Append('\n');
+                }
+
+                sb.Append(Indent).Append(Indent).Append("}\n");
+            }
         }
 
         // Translate the result expression in the same scope as emit payloads (parameters
@@ -1963,7 +1981,7 @@ public sealed partial class CSharpEmitter : IEmitter
         }
 
         var read = new HashSet<string>(StringComparer.Ordinal) { tr.Field };
-        var target = (tr.Value as IdentifierExpr)?.Name;
+        var target = (tr.GetAssigned() as IdentifierExpr)?.Name;
         var toRead = new Queue<Expr>(entity.States.Where(s => s.Field == tr.Field)
             .SelectMany(s => s.Rules).Where(r => target is not null && r.To.Contains(target)).Select(r => r.Guard).OfType<Expr>());
         while (toRead.TryDequeue(out Expr? expr))
@@ -1999,7 +2017,7 @@ public sealed partial class CSharpEmitter : IEmitter
         CSharpExpressionTranslator translator, ModelIndex index, IReadOnlyList<Param> commandParams)
     {
         StatesDecl? states = entity.States.FirstOrDefault(s => s.Field == tr.Field);
-        if (states is null || tr.Value is not IdentifierExpr stateRef
+        if (states is null || tr.GetAssigned() is not IdentifierExpr stateRef
             || !index.EnumsDeclaring(stateRef.Name).Contains(enumType))
         {
             return null; // no state machine, or a dynamic (non-literal) target
@@ -2038,6 +2056,8 @@ public sealed partial class CSharpEmitter : IEmitter
         }).ToList();
         foreach (Param p in commandParams)
         {
+            // With its type: what follows the guard (a condition, a later assignment, an emit) is
+            // translated by the parameter's type, e.g. a fold over a value object or a numeric call.
             translator.PushLocal(p.Name, p.Type);
         }
 

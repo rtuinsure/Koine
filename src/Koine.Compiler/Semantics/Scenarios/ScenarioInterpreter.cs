@@ -28,6 +28,11 @@ internal sealed class ScenarioInterpreter
     private readonly IReadOnlyDictionary<string, AstPrinter> _printers;
     private readonly List<string> _notes = new();
 
+    // Which conditional assignments of the body ran (true) or were skipped (false), by statement. One
+    // whose condition could not be evaluated has no entry. Keyed by reference: two statements of a body
+    // may be equal as records.
+    private readonly Dictionary<Transition, bool> _conditionalRan = new(ReferenceEqualityComparer.Instance);
+
     private EntityDecl _entity = null!;
     private string? _entityContext;
     private HashSet<string> _memberNames = new(StringComparer.Ordinal);
@@ -51,6 +56,28 @@ internal sealed class ScenarioInterpreter
     public static ScenarioResult Run(
         SemanticModel sema, Scenario scenario, IReadOnlyDictionary<string, string>? sourcesByFile = null) =>
         new ScenarioInterpreter(sema, sourcesByFile).RunCore(scenario);
+
+    /// <summary>
+    /// Decides, statement by statement, which conditional assignments (<c>field -&gt; value when
+    /// condition</c>) of <paramref name="scenario"/>'s operation run: each condition is evaluated against
+    /// the state the statements before it left. A statement whose condition could not be evaluated, or
+    /// that a failed precondition kept from being reached, has no entry. The scenario executor uses this
+    /// to report the assignments the emitted code actually made, which the state before and after the
+    /// whole command cannot tell apart. <paramref name="changedFields"/> are the fields the
+    /// interpretation moved to a different value, so the executor can tell when the emitted code
+    /// disagreed with it. Never throws.
+    /// </summary>
+    internal static IReadOnlyDictionary<Transition, bool> ConditionalAssignmentsThatRan(
+        SemanticModel sema, Scenario scenario, out IReadOnlySet<string> changedFields)
+    {
+        var interpreter = new ScenarioInterpreter(sema, sourcesByFile: null);
+        ScenarioResult predicted = interpreter.RunCore(scenario);
+        changedFields = predicted.Steps.OfType<ScenarioStep.Transition>()
+            .Where(step => step.From != step.To)
+            .Select(step => step.Field)
+            .ToHashSet(StringComparer.Ordinal);
+        return interpreter._conditionalRan;
+    }
 
     private ScenarioResult RunCore(Scenario s)
     {
@@ -283,7 +310,33 @@ internal sealed class ScenarioInterpreter
                 case Transition t:
                     {
                         string from = env.TryGetValue(t.Field, out ScenarioValue? prior) ? prior.Display() : "∅";
-                        ScenarioValue next = Eval(t.Value, env);
+
+                        // A conditional transition (`field -> value when condition`) assigns only when its
+                        // condition holds. A condition that cannot be evaluated leaves the field unknown:
+                        // neither its old value nor the new one is proven.
+                        ScenarioValue next;
+                        if (t.GetCondition() is { } condition)
+                        {
+                            CheckOutcome holds = Outcome(Eval(condition, env));
+                            if (holds != CheckOutcome.Indeterminate)
+                            {
+                                _conditionalRan[t] = holds == CheckOutcome.Passed;
+                            }
+
+                            if (holds == CheckOutcome.Failed)
+                            {
+                                break; // the field keeps its value: no transition happened
+                            }
+
+                            next = holds == CheckOutcome.Passed
+                                ? Eval(t.GetAssigned(), env)
+                                : new ScenarioValue.Unknown($"the condition of the assignment to '{t.Field}' could not be evaluated");
+                        }
+                        else
+                        {
+                            next = Eval(t.Value, env);
+                        }
+
                         env[t.Field] = next;
                         steps.Add(new ScenarioStep.Transition(t.Field, from, next.Display(), IsInitialization: false));
                         break;

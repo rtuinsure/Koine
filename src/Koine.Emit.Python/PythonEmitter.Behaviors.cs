@@ -172,7 +172,10 @@ public sealed partial class PythonEmitter
 
         // 2. State transitions: direct field reassignment (the entity is NOT frozen). When a state
         //    machine governs the field, a reachability guard precedes the assignment (mirroring the
-        //    C# `WriteStateMachineGuard`) — unless it would just restate a precondition.
+        //    C# `WriteStateMachineGuard`) — unless it would just restate a precondition. A precondition
+        //    speaks of the state the command started in, so that holds only for the first assignment
+        //    of the field in this body.
+        var assignedEarlier = new HashSet<string>(StringComparer.Ordinal);
         foreach (Transition tr in transitions)
         {
             var expectedEnum = memberTypes.TryGetValue(tr.Field, out TypeRef? ft) && index.Classify(ft.Qualifier ?? translator.Context, ft.Name) == TypeKind.Enum
@@ -180,12 +183,24 @@ public sealed partial class PythonEmitter
 
             // A single-source guard that merely restates a precondition is suppressed; both sides are
             // compared in the same bare (paren-stripped) form (see `requiresConds` above).
+            // A conditional transition (`field -> value when condition`, ADR 0036) is written under an
+            // `if`, with its state-machine guard: a transition that does not happen cannot be an
+            // illegal one. It is built at the usual depth, then indented one level under the `if`.
+            Expr? condition = tr.GetCondition();
+            StringBuilder target = sb;
+            if (condition is not null)
+            {
+                sb = new StringBuilder();
+            }
+
             if (expectedEnum is not null
                 && BuildStateMachineConditions(entity, tr, expectedEnum, translator, index, cmd.Parameters) is { } conds
-                && !(conds.Count == 1 && requiresConds.Contains(conds[0].Positive)))
+                && !(conds.Count == 1 && requiresConds.Contains(conds[0].Positive) && !assignedEarlier.Contains(tr.Field)))
             {
-                WriteStateMachineGuard(sb, entityName, conds, tr.Field, ((IdentifierExpr)tr.Value).Name);
+                WriteStateMachineGuard(sb, entityName, conds, tr.Field, ((IdentifierExpr)tr.GetAssigned()).Name);
             }
+
+            assignedEarlier.Add(tr.Field);
 
             // A transition assigns STRAIGHT INTO the target member's declared slot, so its value is
             // reconciled against that member's declared type (#1887) through the same
@@ -196,11 +211,24 @@ public sealed partial class PythonEmitter
             // previously emitted a bare `self.amount = 5` into a `Decimal`-annotated field: a real
             // `mypy --strict` assignment error. Rust closed this same site at #1511.
             var value = ft is not null
-                ? translator.TranslateReconciled(tr.Value, PythonExpressionTranslator.NameMode.Property, expectedEnum, ft)
-                : translator.Translate(tr.Value, PythonExpressionTranslator.NameMode.Property, expectedEnum);
+                ? translator.TranslateReconciled(tr.GetAssigned(), PythonExpressionTranslator.NameMode.Property, expectedEnum, ft)
+                : translator.Translate(tr.GetAssigned(), PythonExpressionTranslator.NameMode.Property, expectedEnum);
             sb.Append(Indent).Append(Indent).Append("self.")
               .Append(PythonNaming.EscapeIdentifier(PythonNaming.ToSnakeCase(tr.Field)))
               .Append(" = ").Append(value).Append('\n');
+
+            if (condition is not null)
+            {
+                var guarded = sb.ToString();
+                sb = target;
+                sb.Append(Indent).Append(Indent).Append("if ")
+                  .Append(StripOuterParens(translator.Translate(condition, PythonExpressionTranslator.NameMode.Property)))
+                  .Append(":\n");
+                foreach (var line in guarded.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    sb.Append(Indent).Append(line).Append('\n');
+                }
+            }
         }
 
         // Translate the result FIRST, in the same scope as the emit payloads (parameters as locals,
@@ -336,7 +364,7 @@ public sealed partial class PythonEmitter
         PythonExpressionTranslator translator, ModelIndex index, IReadOnlyList<Param> commandParams)
     {
         StatesDecl? states = entity.States.FirstOrDefault(s => s.Field == tr.Field);
-        if (states is null || tr.Value is not IdentifierExpr stateRef
+        if (states is null || tr.GetAssigned() is not IdentifierExpr stateRef
             || !index.EnumsDeclaring(stateRef.Name).Contains(enumType))
         {
             return null; // no state machine, or a dynamic (non-literal) target

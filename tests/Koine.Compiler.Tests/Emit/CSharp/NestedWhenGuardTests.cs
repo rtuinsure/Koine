@@ -181,8 +181,8 @@ public class NestedWhenGuardTests
 
               command go(p: Bool, costs: List<Cost>, cost: Cost, n: Int) {
                 stage   -> Done
-                ready   -> (p when open)
-                sure    -> (p when open)
+                ready   -> (p when open) && n > 0
+                sure    -> (p when open) && n > 0
                 total   -> costs.sum(c => c)
                 free    -> cost.Free()
                 anyFree -> costs.any(c => c.Free())
@@ -241,7 +241,7 @@ public class NestedWhenGuardTests
     [InlineData("value V { a: String  ok: Bool  b: Bool = (a when ok) matches /x/ }")]
     [InlineData("value V { a: String  ok: Bool  b: Bool = a.startsWith(a when ok) }")]
     [InlineData("value L { a: Int  ok: Bool }  value V { c: List<L>  b: Int = c.sum(l => l.a when l.ok) }")]
-    [InlineData("entity E identified by EId { a: Int  command set(x: Int, ok: Bool) { a -> x when ok } }")]
+    [InlineData("entity E identified by EId { a: Int  command set(x: Int, ok: Bool) { a -> 1 + (x when ok) } }")]
     [InlineData("entity E identified by EId { a: Int  command set(x: Int) { a -> x } }  event Said { x: Int  ok: Bool }  policy P when Said then E.set(x: x when ok)")]
     public void A_guarded_value_is_refused_where_a_value_is_required(string body)
     {

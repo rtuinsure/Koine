@@ -216,6 +216,72 @@ public class ChildEntityUndoTests
     [Fact]
     public void A_save_after_a_refusal_writes_nothing_of_it() => Run.Value("Saved").ShouldBe(UndoneWhenSaved);
 
+    /// <summary>The same changes, each made only on a condition that holds (ADR 0036): what they set is put back too.</summary>
+    [Fact]
+    public void Every_kind_of_field_set_on_a_condition_is_put_back_at_every_level()
+    {
+        var conditional = Changes.ReplaceLineEndings("\n").Split('\n').Aggregate(
+            Model.ReplaceLineEndings("\n"),
+            (model, change) => model.Replace(change + "\n", change + " when number > 0\n", StringComparison.Ordinal));
+        (conditional.Split(" when number > 0").Length - 1).ShouldBe(30);
+
+        Func<string, string> run = GeneratedProgram.Compile(GeneratedProgram.Generate(conditional), Driver);
+
+        run("InMemory").ShouldBe(UndoneInMemory);
+        run("Saved").ShouldBe(UndoneWhenSaved);
+    }
+
+    [Theory]
+    [InlineData("true", "Off f 5")]
+    [InlineData("false", "On a 1")] // each keeps what it had, and is not emptied
+    public void A_child_s_field_is_left_alone_where_the_condition_does_not_hold(string holds, string expected)
+    {
+        const string model = """
+            context Shop {
+              enum Mode { On, Off }
+              aggregate Orders root Order {
+                entity Line identified by LineId {
+                  mode: Mode = On
+                  words: List<String>
+                  note: Int?
+                  states mode { On -> Off  Off }
+                  command change(words: List<String>, note: Int?, sure: Bool) {
+                    mode -> Off when sure
+                    words -> words when sure
+                    note -> note when sure
+                  }
+                  create make(id: LineId, words: List<String>, note: Int?) { }
+                }
+                entity Order identified by OrderId {
+                  lines: List<Line>
+                  command add(line: LineId, words: List<String>, note: Int?) { lines.add(Line.make(id: line, words: words, note: note)) }
+                  command change(line: LineId, words: List<String>, note: Int?, sure: Bool) {
+                    lines.withId(line).change(words: words, note: note, sure: sure)
+                  }
+                  create start() { }
+                }
+              }
+            }
+            """;
+        var driver = $$"""
+            using Shop;
+
+            public static class Driver
+            {
+                public static string Changed()
+                {
+                    var (order, id) = (Order.Start(), LineId.New());
+                    order.Add(id, ["a"], 1);
+                    order.Change(id, ["f"], 5, {{holds}});
+                    var line = order.Lines.Single();
+                    return $"{line.Mode.Name} {string.Join(",", line.Words)} {line.Note}";
+                }
+            }
+            """;
+
+        GeneratedProgram.Compile(GeneratedProgram.Generate(model), driver)("Changed").ShouldBe(expected);
+    }
+
     /// <summary>Takes out each statement that puts something back, one at a time, and expects the tests above to notice.</summary>
     [Fact]
     public void Each_statement_that_puts_something_back_is_needed()

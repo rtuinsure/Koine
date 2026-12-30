@@ -2255,6 +2255,7 @@ Koine.Compiler.Ast.ModelIndex.ChildIn(string? context, Koine.Compiler.Ast.Entity
 Koine.Compiler.Ast.ModelIndex.ChildOf(string? context, Koine.Compiler.Ast.TypeRef? type) -> Koine.Compiler.Ast.ChildEntity?
 Koine.Compiler.Ast.ModelIndex.ChildrenOf(string? context, Koine.Compiler.Ast.EntityDecl! owner) -> System.Collections.Generic.IReadOnlyList<Koine.Compiler.Ast.ChildEntity!>!
 Koine.Compiler.Emit.EmitConstruct.ChildEntities = 15 -> Koine.Compiler.Emit.EmitConstruct
+Koine.Compiler.Emit.EmitConstruct.ConditionalAssignment = 16 -> Koine.Compiler.Emit.EmitConstruct
 abstract Koine.Compiler.Ast.ChildStmt.Operation.get -> string!
 abstract Koine.Compiler.Ast.ChildStmt.Operation.init -> void
 const Koine.Compiler.Ast.BuiltinOps.ChildAddOp = "add" -> string!
@@ -2313,3 +2314,8 @@ static Koine.Compiler.Ast.ChildStmt.operator !=(Koine.Compiler.Ast.ChildStmt? le
 static Koine.Compiler.Ast.ChildStmt.operator ==(Koine.Compiler.Ast.ChildStmt? left, Koine.Compiler.Ast.ChildStmt? right) -> bool
 static Koine.Compiler.Emit.ExprDescriber.Describe(Koine.Compiler.Ast.ChildStmt! statement) -> string!
 virtual Koine.Compiler.Ast.ChildStmt.Equals(Koine.Compiler.Ast.ChildStmt? other) -> bool
+const Koine.Compiler.Diagnostics.DiagnosticCodes.GuardedAssignment = "KOI0509" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.AssignmentConditionNotBoolean = "KOI0510" -> string!
+const Koine.Compiler.Diagnostics.DiagnosticCodes.ConditionalAssignmentUnsupportedByTarget = "KOI1703" -> string!
+Koine.Compiler.Ast.Transition.GetAssigned() -> Koine.Compiler.Ast.Expr!
+Koine.Compiler.Ast.Transition.GetCondition() -> Koine.Compiler.Ast.Expr?

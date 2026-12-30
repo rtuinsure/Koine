@@ -266,7 +266,7 @@ public static partial class ModelRoundTripService
     {
         var names = owner.Commands
             .Where(c => c.Body.OfType<Transition>().Any(
-                tr => tr.Field == field && tr.Value is IdentifierExpr id && id.Name == toState))
+                tr => tr.Field == field && tr.GetAssigned() is IdentifierExpr id && id.Name == toState))
             .Select(c => c.Name)
             .ToList();
         return names.Count == 0 ? null : string.Join(", ", names);

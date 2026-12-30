@@ -158,6 +158,18 @@ internal static class EntityBehaviorValidator
                         else
                         {
                             var errorsBefore = diagnostics.Count;
+                            if ((ExpressionChecker.GuardUnderLet(tr.Value) ?? ExpressionChecker.GuardUnderLet(tr.GetAssigned())) is { } buried)
+                            {
+                                // Read as a value it may be absent, which would be said of the same words again.
+                                diagnostics.Add(GuardUnderLetDiagnostic(tr.Field, buried));
+                                break;
+                            }
+
+                            if (tr.GetCondition() is { } condition)
+                            {
+                                checker.CheckAssignmentCondition(condition, tr.Field, scope);
+                            }
+
                             checker.CheckTransitionValue(tr.Value, target.Type, tr.Field, scope);
                             CheckTransitionReachable(entity, tr, target, index, resolver, diagnostics);
 
@@ -166,16 +178,21 @@ internal static class EntityBehaviorValidator
                             // payload of THIS body non-optional (nothing leaks to invariants, derived
                             // members, other commands or factories; the body is a flat statement list, no
                             // branches). Emitters unwrap exactly that shape via NarrowedOptional.
+                            // A conditional transition may not run, so it proves nothing about the member.
                             if (diagnostics.Count == errorsBefore
+                                && tr.GetCondition() is null
                                 && target.Type.IsOptional
                                 && checker.EffectiveType(tr.Value, scope) is { IsOptional: false }
                                 && !cmd.Parameters.Any(p => p.Name == tr.Field))
                             {
                                 narrowed[tr.Field] = KoineType.From(target.Type with { IsOptional = false }, index);
                             }
-                            else
+                            else if (narrowed.ContainsKey(tr.Field)
+                                && checker.EffectiveType(tr.GetAssigned(), scope) is not { IsOptional: false })
                             {
-                                narrowed.Remove(tr.Field); // a later value may be absent again
+                                // A later assignment, conditional or not, of a value that may be absent
+                                // ends the narrowing an earlier assignment established.
+                                narrowed.Remove(tr.Field);
                             }
                         }
                         break;
@@ -424,7 +441,14 @@ internal static class EntityBehaviorValidator
                                     $"field '{init.Field}' is initialized more than once in factory '{factory.Name}'", init.Span));
                             }
 
-                            checker.CheckInitializationValue(init.Value, target.Type, init.Field, scope);
+                            if (init.Value is GuardExpr || ExpressionChecker.GuardUnderLet(init.Value) is not null)
+                            {
+                                diagnostics.Add(GuardedAssignment(init.Field, init.Value, fallback: "<other value>"));
+                            }
+                            else
+                            {
+                                checker.CheckInitializationValue(init.Value, target.Type, init.Field, scope);
+                            }
                         }
                         break;
 
@@ -733,6 +757,24 @@ internal static class EntityBehaviorValidator
         result.Name == ModelIndex.ListTypeName ? result.Element?.Name ?? "" : result.Name;
 
     /// <summary>
+    /// A command's <c>field -&gt; value when condition</c> is a conditional assignment (the field keeps
+    /// its value when the condition fails). A factory's initialization has no earlier value to keep, so
+    /// the same guard there is refused rather than emitted as the rule form (<c>!condition || value</c>)
+    /// a guard is everywhere else.
+    /// </summary>
+    private static Diagnostic GuardedAssignment(string field, Expr value, string fallback) =>
+        Diagnostic.Error(DiagnosticCodes.GuardedAssignment,
+            $"cannot initialize '{field}' conditionally: a new aggregate has no earlier value to keep. " +
+            $"Write '{field} -> if <condition> then <value> else {fallback}'",
+            value.Span);
+
+    private static Diagnostic GuardUnderLetDiagnostic(string field, GuardExpr guard) =>
+        Diagnostic.Error(DiagnosticCodes.GuardedAssignment,
+            $"the 'when' in the assignment of '{field}' is inside a 'let', so it is not the assignment's condition. " +
+            $"Write '{field} -> <value> when <condition>' with the 'let' inside the value or the condition",
+            guard.Span);
+
+    /// <summary>
     /// When the transitioned field has a state machine and the value is a literal
     /// state of that enum, flags a target that NO rule can reach (always-illegal).
     /// </summary>
@@ -773,7 +815,8 @@ internal static class EntityBehaviorValidator
             return;
         }
 
-        if (tr.Value is not IdentifierExpr stateRef)
+        // A conditional transition still names its target state, so it is checked like any other.
+        if (tr.GetAssigned() is not IdentifierExpr stateRef)
         {
             return; // dynamic target: only a runtime guard applies
         }

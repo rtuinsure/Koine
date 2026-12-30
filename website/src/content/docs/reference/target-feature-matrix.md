@@ -17,7 +17,7 @@ Only the **code** targets are compared. The spec/doc emitters (`glossary`, `docs
 |---|---|
 | ✅ | Supported: emits idiomatic code that compiles, proven by a snapshot and (for most rows) a real-toolchain test. |
 | 🟡 | Partial: emitted, but something the C# reference does is missing; the linked issue says what. Also used for work **in progress** in an open PR or follow-up issue. |
-| ❌ | Not supported: the construct is left out of the output, and `koine build` reports a `KOI1701` warning for it (an error with `--strict-target`). Child entities are refused instead: a `KOI1702` error, and no output. |
+| ❌ | Not supported: the construct is left out of the output, and `koine build` reports a `KOI1701` warning for it (an error with `--strict-target`). A row whose evidence says *refused* is stricter: leaving the construct out would change what the code does, so the build fails with that row's own error. |
 | n/a | The concept does not apply to that language. |
 
 :::caution[Unsupported constructs are reported, not emitted]
@@ -28,15 +28,15 @@ A construct whose cell is ❌ is left out of that target's output. Since [#2221]
 
 | Target | ✅ | 🟡 partial | 🟡 in progress | ❌ | n/a | ✅ share |
 |---|---:|---:|---:|---:|---:|---:|
-| **C#** | 44 | 0 | 2 | 0 | 0 | 96% |
-| **TypeScript** | 45 | 0 | 0 | 1 | 0 | 98% |
-| **Python** | 45 | 0 | 0 | 1 | 0 | 98% |
-| **PHP** | 41 | 0 | 0 | 5 | 0 | 89% |
-| **Rust** | 40 | 0 | 0 | 6 | 0 | 87% |
-| **Java** | 45 | 0 | 0 | 1 | 0 | 98% |
-| **Kotlin** | 43 | 0 | 0 | 3 | 0 | 93% |
+| **C#** | 45 | 0 | 2 | 0 | 0 | 96% |
+| **TypeScript** | 45 | 0 | 0 | 2 | 0 | 96% |
+| **Python** | 46 | 0 | 0 | 1 | 0 | 98% |
+| **PHP** | 41 | 0 | 0 | 6 | 0 | 87% |
+| **Rust** | 40 | 0 | 0 | 7 | 0 | 85% |
+| **Java** | 45 | 0 | 0 | 2 | 0 | 96% |
+| **Kotlin** | 43 | 0 | 0 | 4 | 0 | 91% |
 
-Counts are over the 46 rows below. Child entities (T23) are in C# only; the rest of this paragraph is about the other rows. In short: **C#** is complete (two layers carry open follow-ups). **TypeScript** covers every row. **Python** is complete: batch 3 added the application, API and realtime layers. **Java** covers every row: batch 5 added the framework-free API and realtime layers. **PHP** covers the tactical core, CQRS, the application layer, the layer-first layout, reference-only emit and source maps, and the infrastructure pipeline behaviors, but not the concrete repositories, the outbox, or the API and realtime layers. **Rust** covers the tactical core, including versioned aggregates, state-machine guards, specifications and domain services, plus the shared-kernel module, the layer-first layout, reference-only emit and the application layer; it misses the infrastructure, API and realtime layers. **Kotlin** covers the tactical core and, since [#2065](https://github.com/Atypical-Consulting/Koine/pull/2065), the strategic/CQRS layer, since [#2207](https://github.com/Atypical-Consulting/Koine/issues/2207) the application layer and, since [#2211](https://github.com/Atypical-Consulting/Koine/issues/2211)–[#2213](https://github.com/Atypical-Consulting/Koine/issues/2213), the dependency-free infrastructure layer; its remaining gaps are the API and realtime layers.
+Counts are over the 47 rows below. Child entities (T23) are in C# only; conditional assignment (T24) is in C# and Python only, and every other target refuses a model that uses either; the rest of this paragraph is about the other rows. In short: **C#** is complete (two layers carry open follow-ups). **TypeScript** covers every row. **Python** is complete: batch 3 added the application, API and realtime layers. **Java** covers every row: batch 5 added the framework-free API and realtime layers. **PHP** covers the tactical core, CQRS, the application layer, the layer-first layout, reference-only emit and source maps, and the infrastructure pipeline behaviors, but not the concrete repositories, the outbox, or the API and realtime layers. **Rust** covers the tactical core, including versioned aggregates, state-machine guards, specifications and domain services, plus the shared-kernel module, the layer-first layout, reference-only emit and the application layer; it misses the infrastructure, API and realtime layers. **Kotlin** covers the tactical core and, since [#2065](https://github.com/Atypical-Consulting/Koine/pull/2065), the strategic/CQRS layer, since [#2207](https://github.com/Atypical-Consulting/Koine/issues/2207) the application layer and, since [#2211](https://github.com/Atypical-Consulting/Koine/issues/2211)–[#2213](https://github.com/Atypical-Consulting/Koine/issues/2213), the dependency-free infrastructure layer; its remaining gaps are the API and realtime layers.
 
 ## Tactical
 
@@ -65,6 +65,7 @@ Counts are over the 46 rows below. Child entities (T23) are in C# only; the rest
 | [T21](#ev-t21) | Optional narrowing (`??`, `isPresent`, guards) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [T22](#ev-t22) | Doc comments & `@deprecated` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [T23](#ev-t23) | Child entities (`list.add(...)`, `list.withId(...)`) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [T24](#ev-t24) | Conditional assignment (`field -> value when condition`) | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 
 ## Application / CQRS
 
@@ -383,6 +384,20 @@ C# file names are relative to `src/Koine.Emit.CSharp/`; test names are relative 
 
 - **C#**: `CSharpEmitter.Children.cs`, `CSharpEmitter.Infrastructure.Children.cs`; proven by `ChildEntityCommandTests` (compiled and run) and `ChildEntityEfTests` (EF Core on SQLite).
 - **TypeScript**, **Python**, **PHP**, **Rust**, **Java**, **Kotlin** ❌: each refuses a model with a `list.add(...)` or `list.withId(...)` (`KOI1702`); `ChildEntityTests.Every_other_code_target_refuses_the_model`.
+
+<a id="ev-t24"></a>
+
+**T24 · Conditional assignment (`field -> value when condition`)**
+
+A ❌ here is refused, not left out: a target without it would assign whether or not the condition holds, so `koine build` reports the error `KOI1703` and emits nothing ([ADR 0036](https://github.com/Atypical-Consulting/Koine/blob/main/adr/0036-conditional-assignment-is-refused-by-targets-that-lack-it.md)). `field -> if condition then value else field` builds on every target, but it is not a substitute on a field a `states` block governs: that value is not a literal state, so no target checks it against the state machine. `KOI1703` cannot be suppressed or lowered.
+
+- **C#**: `CSharpEmitter.cs :: WriteCommand` wraps the assignment, with its state-machine guard, in `if (condition) { … }`; proven by `ConditionalAssignmentTests` (compiled and run through `ScenarioExecutor`).
+- **TypeScript** ❌: refused with `KOI1703`.
+- **Python**: `PythonEmitter.Behaviors.cs :: WriteCommand` writes the assignment, with its state-machine guard, under `if condition:`; proven by `PythonConditionalAssignmentTests` (the emitted package is run; `mypy --strict` where installed).
+- **PHP** ❌: refused with `KOI1703`.
+- **Rust** ❌: refused with `KOI1703`.
+- **Java** ❌: refused with `KOI1703`.
+- **Kotlin** ❌: refused with `KOI1703`.
 
 <a id="ev-a01"></a>
 

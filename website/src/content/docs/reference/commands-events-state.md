@@ -130,8 +130,23 @@ The body of a command runs in a fixed order:
 1. **`requires` preconditions** — each becomes a guard that throws `DomainInvariantViolationException` with
    your message *before* any mutation.
 2. **`field -> value` transitions** — straight assignments. Assigning a field that an enum `states` block
-   governs also injects the legal-transition guard. Changes to
-   [child entities](/Koine/reference/aggregates/#76-child-entities) run among them, in the order written.
+   governs also injects the legal-transition guard. **`field -> value when condition`** is a *conditional
+   assignment*: the field is assigned only when the condition holds and otherwise keeps its value, and
+   the legal-transition guard runs only when the assignment does. The condition must be a `Bool` that is
+   always present (`KOI0510`). A factory's `field -> value` cannot be conditional (`KOI0509`): a new
+   aggregate has no earlier value to keep. The `when` must be the last part of the assignment: under a
+   `let` (`field -> let x = … in value when x`) it would belong to the `let`, not to the assignment,
+   so that form is refused too (`KOI0509`); put the `let` inside the value or the condition. A `when`
+   deeper in the value is not the assignment's: after a `Bool` that is always present it is a rule,
+   "this holds when that does", and after anything else a value that is absent when the condition does
+   not hold, so it needs an optional field or a `??`. A
+   `requires` on the state stands in for the guard of the first assignment to that field only; a
+   second assignment in the same command is always checked against the state the first one left. C# and Python implement the form; every other target refuses
+   a model that uses it (`KOI1703`, which cannot be suppressed) — see the
+   [target feature matrix](/Koine/reference/target-feature-matrix/). `field -> if condition then value
+   else field` builds everywhere, but its value is not a literal state, so on a `states` field it gets
+   no legal-transition guard. Changes to
+   [child entities](/Koine/reference/aggregates/#76-child-entities) run among the assignments, in the order written.
 3. **`emit Evt(...)`** — records a domain event (see [§11.5](#115-domain-events)); **`publish Evt(...)`** records
    an integration event on the root's separate `IntegrationEvents` collection instead.
 4. **Post-transition invariant re-check** — every aggregate invariant is evaluated again, so a command can

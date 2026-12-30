@@ -250,11 +250,28 @@ public sealed class KoineCompiler
         // Constructs the chosen target would silently drop are reported before the filter runs, so a
         // diagnostics.KOI1701 override, --strict-target or --warnings-as-errors can promote them (#2221).
         // A model that already fails validation never emits, so it gets no target notices on top.
-        var capability = semantic.Any(d => d.Severity == DiagnosticSeverity.Error)
+        // "Fails" is judged after the filter, as the emit below is: an error the build suppresses or
+        // lowers no longer stops the emit, so it must not stop the target check either, or a model
+        // would reach a target that refuses one of its constructs.
+        var failsValidation = Filter(Combine(compilation.SyntaxDiagnostics, semantic), filterOptions, files)
+            .Any(d => d.Severity == DiagnosticSeverity.Error);
+        var capability = failsValidation
             ? []
             : TargetCapabilityCheck.Check(compilation.Model, emitter, emitterOptions);
+        // A refusal (an error-level capability diagnostic, KOI1703) is not a notice the build may
+        // silence: the target would write wrong code for the construct. It therefore bypasses the
+        // filter (a severity override or a `koine:disable` comment cannot lower it) and always blocks
+        // the emit below.
+        IReadOnlyList<Diagnostic> refusals = capability.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+        IReadOnlyList<Diagnostic> notices = refusals.Count == 0
+            ? capability
+            : capability.Where(d => d.Severity != DiagnosticSeverity.Error).ToList();
         var diagnostics = Filter(
-            Combine(compilation.SyntaxDiagnostics, Combine(semantic, capability)), filterOptions, files);
+            Combine(compilation.SyntaxDiagnostics, Combine(semantic, notices)), filterOptions, files);
+        if (refusals.Count > 0)
+        {
+            diagnostics = [.. diagnostics, .. refusals];
+        }
 
         // Success is computed from the *filtered* diagnostics (a config-promoted/warnings-as-errors
         // Error now blocks emit; a suppressed/dropped warning no longer does).
